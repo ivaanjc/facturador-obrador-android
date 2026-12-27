@@ -55,7 +55,7 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.0.6";
+    private static final String VERSION_ACTUAL = "1.0.7";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String EMISOR_DEFECTO =
             "Obrador Belis (Belen Contrera Tubio)\n" +
@@ -1087,14 +1087,14 @@ public final class MainActivity extends Activity {
         Button whatsapp = ui.gradientButton("💬  Enviar por WhatsApp", Color.rgb(37, 211, 102), Color.rgb(18, 140, 126));
         whatsapp.setOnClickListener(v -> {
             holder[0].dismiss();
-            shareWhatsApp(uriA4, cliente, numDoc, total, factura);
+            shareWhatsApp(uriA4, cliente, numDoc, total, factura, fileName);
         });
         ui.addWithTopMargin(content, whatsapp, 8);
 
         Button correo = ui.gradientButton("✉️  Enviar por correo", ui.teal, ui.tealDark);
         correo.setOnClickListener(v -> {
             holder[0].dismiss();
-            shareEmail(uriA4, cliente, numDoc, total, factura);
+            shareEmail(uriA4, cliente, numDoc, total, factura, fileName);
         });
         ui.addWithTopMargin(content, correo, 8);
 
@@ -1309,7 +1309,26 @@ public final class MainActivity extends Activity {
         return digits;
     }
 
-    private void shareWhatsApp(Uri uri, Cliente cliente, String numDoc, double total, boolean factura) {
+    // Si el puente del PC esta activo, guarda el PDF en la carpeta del
+    // cliente en el Escritorio, tambien al enviar por WhatsApp o correo.
+    // Si no responde, no pasa nada: el envio sigue igual.
+    private void guardarEnPcSiPuenteActivo(String fileName, Cliente cliente) {
+        String ip = getSharedPreferences("facturador", MODE_PRIVATE)
+                .getString("ip_impresora", "");
+        if (ip == null || ip.trim().isEmpty()) return;
+        String ipFinal = ip.trim();
+        Executors.newSingleThreadExecutor().execute(() -> {
+            boolean guardado = guardarPdfEnPc(ipFinal, fileName, cliente);
+            if (guardado) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "PDF guardado en el PC, en la carpeta del cliente",
+                        Toast.LENGTH_SHORT).show());
+            }
+        });
+    }
+
+    private void shareWhatsApp(Uri uri, Cliente cliente, String numDoc, double total, boolean factura, String fileName) {
+        guardarEnPcSiPuenteActivo(fileName, cliente);
         enviarPdfWhatsApp(uri, cliente);
     }
 
@@ -1335,7 +1354,8 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void shareEmail(Uri uri, Cliente cliente, String numDoc, double total, boolean factura) {
+    private void shareEmail(Uri uri, Cliente cliente, String numDoc, double total, boolean factura, String fileName) {
+        guardarEnPcSiPuenteActivo(fileName, cliente);
         Intent intent = new Intent(Intent.ACTION_SEND);
         intent.setType("application/pdf");
         String email = cliente == null ? "" : cliente.email.trim();
