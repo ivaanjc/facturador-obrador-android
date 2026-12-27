@@ -22,7 +22,7 @@ import java.util.TreeMap;
  */
 final class TicketImage {
     private static final int WIDTH = 576;
-    private static final float MARGIN = 28f;
+    private static final float MARGIN = 36f;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Canvas canvas;
@@ -47,72 +47,72 @@ final class TicketImage {
         y = 24;
 
         if (logo != null) {
-            float targetHeight = 190;
+            float targetHeight = 165;
             float targetWidth = logo.getWidth() * (targetHeight / logo.getHeight());
             float left = (WIDTH - targetWidth) / 2f;
             paint.setFilterBitmap(true);
             canvas.drawBitmap(logo, null, new RectF(left, y, left + targetWidth, y + targetHeight), paint);
-            y += targetHeight + 18;
+            y += targetHeight + 42;
         }
 
-        setFont(34, true);
+        setFont(29, true);
         String titulo = esFactura ? "FACTURA SIMPLIFICADA" : "TICKET DE VENTA";
         drawCentered(titulo);
-        y += 40;
-        setFont(30, true);
+        y += 36;
+        setFont(26, true);
         drawCentered(numDoc);
-        y += 38;
-        setFont(25, false);
+        y += 34;
+        setFont(22, false);
         String fecha = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
         drawCentered("Fecha: " + fecha);
-        y += 44;
+        y += 40;
 
-        setFont(26, false);
-        drawWrapped(emisor, 32);
+        setFont(20, false);
+        drawWrapped(emisor, 29);
         y += 10;
 
         if (esFactura && cliente != null && cliente.nombre != null && !cliente.nombre.trim().isEmpty()) {
             line();
-            y += 34;
-            setFont(26, true);
+            y += 30;
+            setFont(23, true);
             canvas.drawText("CLIENTE", MARGIN, y, paint);
-            y += 34;
-            setFont(26, false);
-            drawWrapped(cliente.nombre + "\nNIF/CIF: " + cliente.nif + "\nDir: " + cliente.domicilio, 32);
+            y += 30;
+            setFont(23, false);
+            drawWrapped(cliente.nombre + "\nNIF/CIF: " + cliente.nif + "\nDir: " + cliente.domicilio, 29);
             y += 10;
         }
 
         line();
-        y += 36;
-        setFont(25, true);
+        y += 32;
+        setFont(22, true);
         canvas.drawText("Articulo", MARGIN, y, paint);
-        drawRight("Cant", 360, y);
-        drawRight("Precio", 450, y);
+        drawRight("Cant", 340, y);
+        drawRight("Precio", 435, y);
         drawRight("Total", WIDTH - MARGIN, y);
         y += 14;
         line();
-        y += 38;
+        y += 34;
 
-        setFont(26, false);
+        setFont(23, false);
         for (Item item : items) {
-            List<String> lines = wrap(item.desc, 250);
+            List<String> lines = wrap(item.desc, 235);
             float rowY = y;
             for (int i = 0; i < lines.size(); i++) {
-                canvas.drawText(lines.get(i), MARGIN, rowY + i * 32, paint);
+                canvas.drawText(lines.get(i), MARGIN, rowY + i * 29, paint);
             }
-            drawRight(String.format(Locale.US, "%.1f", item.cant), 360, rowY);
-            drawRight(String.format(Locale.US, "%.2f", item.precio), 450, rowY);
+            drawRight(String.format(Locale.US, "%.1f", item.cant), 340, rowY);
+            drawRight(String.format(Locale.US, "%.2f", item.precio), 435, rowY);
             drawRight(String.format(Locale.US, "%.2f", item.total()), WIDTH - MARGIN, rowY);
-            y += Math.max(38, lines.size() * 32 + 6);
+            y += Math.max(34, lines.size() * 29 + 6);
         }
 
         y += 6;
         line();
-        y += 42;
-        setFont(28, false);
+        y += 38;
+        setFont(24, false);
         drawTotalRow("Base Imponible:", String.format(Locale.US, "%.2f EUR", base));
         drawTotalRow("Cuota IVA:", String.format(Locale.US, "%.2f EUR", totalIva));
-        setFont(36, true);
+        setFont(31, true);
         drawTotalRow("TOTAL:", String.format(Locale.US, "%.2f EUR", total));
 
         setFont(23, false);
@@ -120,11 +120,11 @@ final class TicketImage {
             double cuota = entry.getValue() * entry.getKey() / 100.0;
             canvas.drawText(String.format(Locale.US, "IVA %d%%: Base %.2f | Cuota %.2f",
                     entry.getKey(), entry.getValue(), cuota), MARGIN, y, paint);
-            y += 30;
+            y += 27;
         }
 
-        y += 26;
-        setFont(26, false);
+        y += 24;
+        setFont(23, false);
         paint.setTypeface(Typeface.create("sans-serif", Typeface.ITALIC));
         drawCentered("Gracias por su visita");
         y += 70;
@@ -139,7 +139,7 @@ final class TicketImage {
     private void drawTotalRow(String label, String value) {
         canvas.drawText(label, MARGIN, y, paint);
         drawRight(value, WIDTH - MARGIN, y);
-        y += 42;
+        y += 37;
     }
 
     private void line() {

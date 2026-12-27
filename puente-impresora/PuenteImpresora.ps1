@@ -73,7 +73,8 @@ function Imprimir-Imagen([byte[]]$bytes) {
         $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
         $doc.add_PrintPage({
             param($sender, $e)
-            $e.Graphics.DrawImage($imagen, 0, 0, $e.PageBounds.Width, $e.PageBounds.Height)
+            $margen = [int]($e.PageBounds.Width * 0.035)
+            $e.Graphics.DrawImage($imagen, $margen, 0, $e.PageBounds.Width - 2 * $margen, $e.PageBounds.Height)
             $e.HasMorePages = $false
         })
         $doc.Print()

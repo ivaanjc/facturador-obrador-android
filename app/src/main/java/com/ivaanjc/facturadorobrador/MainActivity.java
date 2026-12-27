@@ -55,7 +55,7 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.3.0";
+    private static final String VERSION_ACTUAL = "1.3.1";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String URL_VERSION_REMOTA =
             "https://raw.githubusercontent.com/ivaanjc/facturador-obrador/main/version.json";
