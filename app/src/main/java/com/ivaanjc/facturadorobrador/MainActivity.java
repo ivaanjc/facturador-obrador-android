@@ -55,7 +55,7 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.3.2";
+    private static final String VERSION_ACTUAL = "1.3.3";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String URL_VERSION_REMOTA =
             "https://raw.githubusercontent.com/ivaanjc/facturador-obrador/main/version.json";
@@ -423,6 +423,12 @@ public final class MainActivity extends Activity {
         combo.setTextSize(16);
         combo.setSingleLine(true);
         combo.setThreshold(0);
+        // Solo desplegable: no se puede escribir ni se abre el teclado.
+        // Al pulsarlo se despliegan las opciones para elegir una.
+        combo.setInputType(android.text.InputType.TYPE_NULL);
+        combo.setKeyListener(null);
+        combo.setFocusable(false);
+        combo.setCursorVisible(false);
         combo.setBackground(ui.inputBackground());
         combo.setPadding(ui.dp(13), ui.dp(11), ui.dp(13), ui.dp(11));
         combo.setMinHeight(ui.dp(54));
@@ -430,9 +436,6 @@ public final class MainActivity extends Activity {
         // sin filtrar por el texto que haya escrito (p. ej. "Cliente Mostrador").
         // El botón de la derecha (engranaje) es solo para añadir o modificar.
         combo.setOnClickListener(v -> mostrarTodos(combo));
-        combo.setOnFocusChangeListener((v, hasFocus) -> {
-            if (hasFocus) mostrarTodos(combo);
-        });
         return combo;
     }
 
