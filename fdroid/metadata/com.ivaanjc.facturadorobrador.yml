@@ -1,0 +1,21 @@
+Categories:
+  - Finance
+  - Office
+License: Proprietary
+AuthorName: Ivan
+WebSite: https://github.com/ivaanjc/facturador-obrador
+SourceCode: https://github.com/ivaanjc/facturador-obrador
+IssueTracker: https://github.com/ivaanjc/facturador-obrador/issues
+
+AutoName: Facturador Obrador
+
+Name: Facturador Obrador
+Summary: Facturas y tickets para Obrador Belis
+Description: |-
+  Aplicación privada de facturación para Obrador Belis.
+
+  Permite gestionar clientes y productos, importar los archivos JSON de la
+  aplicación del PC, generar facturas simplificadas y tickets en PDF de 80 mm
+  y enviarlos por WhatsApp o correo electrónico.
+
+  Los datos se guardan localmente en el móvil.
