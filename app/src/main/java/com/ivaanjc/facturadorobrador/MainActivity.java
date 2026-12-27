@@ -55,7 +55,7 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.0.5";
+    private static final String VERSION_ACTUAL = "1.0.6";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String EMISOR_DEFECTO =
             "Obrador Belis (Belen Contrera Tubio)\n" +
@@ -1310,56 +1310,7 @@ public final class MainActivity extends Activity {
     }
 
     private void shareWhatsApp(Uri uri, Cliente cliente, String numDoc, double total, boolean factura) {
-        // WhatsApp descarta el comentario que acompana a un PDF compartido,
-        // asi que se envia en dos pasos: primero el mensaje ya escrito en el
-        // chat del cliente y despues el PDF. Sin portapapeles.
-        String mensaje = mensajeWhatsApp(cliente, numDoc, total, factura);
-        String phone = normalizePhone(cliente == null ? "" : cliente.telefono);
-        if (phone.isEmpty()) {
-            enviarPdfWhatsApp(uri, cliente);
-            return;
-        }
-        LinearLayout content = ui.column();
-        AlertDialog[] holder = new AlertDialog[1];
-        TextView title = ui.text("Enviar por WhatsApp", 20, ui.ink, true);
-        title.setGravity(Gravity.CENTER);
-        content.addView(title, ui.matchWrap());
-        TextView info = ui.text("WhatsApp no deja enviar el mensaje junto al PDF, " +
-                        "así que va en dos pasos:\n\n" +
-                        "1. Envía el mensaje, que ya va escrito en el chat.\n" +
-                        "2. Vuelve a la app y envía el PDF.",
-                14, ui.muted, false);
-        info.setPadding(0, ui.dp(10), 0, ui.dp(14));
-        content.addView(info, ui.matchWrap());
-        Button paso1 = ui.gradientButton("1. Enviar el mensaje", ui.teal, ui.tealDark);
-        paso1.setOnClickListener(v -> {
-            String url = "https://api.whatsapp.com/send?phone=" + phone +
-                    "&text=" + Uri.encode(mensaje);
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
-            intent.setPackage("com.whatsapp");
-            try {
-                startActivity(intent);
-            } catch (Exception e) {
-                try {
-                    intent.setPackage("com.whatsapp.w4b");
-                    startActivity(intent);
-                } catch (Exception e2) {
-                    showMessage("WhatsApp no disponible",
-                            "No se ha encontrado WhatsApp en este móvil.");
-                }
-            }
-        });
-        content.addView(paso1, ui.matchWrap());
-        Button paso2 = ui.gradientButton("2. Enviar el PDF", Color.rgb(37, 211, 102), Color.rgb(18, 140, 126));
-        paso2.setOnClickListener(v -> {
-            holder[0].dismiss();
-            enviarPdfWhatsApp(uri, cliente);
-        });
-        ui.addWithTopMargin(content, paso2, 8);
-        Button close = ui.button("Cerrar", ui.surfaceSoft, ui.ink);
-        close.setOnClickListener(v -> holder[0].dismiss());
-        ui.addWithTopMargin(content, close, 8);
-        holder[0] = showCustomDialog(content);
+        enviarPdfWhatsApp(uri, cliente);
     }
 
     private void enviarPdfWhatsApp(Uri uri, Cliente cliente) {
