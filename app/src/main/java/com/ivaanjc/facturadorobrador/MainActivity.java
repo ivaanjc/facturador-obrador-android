@@ -55,7 +55,7 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.0.2";
+    private static final String VERSION_ACTUAL = "1.0.3";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String EMISOR_DEFECTO =
             "Obrador Belis (Belen Contrera Tubio)\n" +
@@ -1307,10 +1307,20 @@ public final class MainActivity extends Activity {
     }
 
     private void shareWhatsApp(Uri uri, Cliente cliente, String numDoc, double total, boolean factura) {
+        // WhatsApp ignora el texto que acompana a un PDF compartido, asi que
+        // el mensaje se deja copiado para pegarlo en el chat tras enviarlo.
+        String mensaje = mensajeWhatsApp(cliente, numDoc, total, factura);
+        android.content.ClipboardManager clipboard =
+                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Mensaje factura", mensaje));
+        }
+        Toast.makeText(this, "Mensaje copiado: envía el PDF y pega el mensaje en el chat",
+                Toast.LENGTH_LONG).show();
         Intent intent = new Intent(Intent.ACTION_SEND);
         intent.setType("application/pdf");
         intent.putExtra(Intent.EXTRA_STREAM, uri);
-        intent.putExtra(Intent.EXTRA_TEXT, mensajeWhatsApp(cliente, numDoc, total, factura));
+        intent.putExtra(Intent.EXTRA_TEXT, mensaje);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         String phone = normalizePhone(cliente == null ? "" : cliente.telefono);
         if (!phone.isEmpty()) intent.putExtra("jid", phone + "@s.whatsapp.net");
