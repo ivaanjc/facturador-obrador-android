@@ -115,6 +115,7 @@ elseif ($ips.Count -gt 0) {
 }
 Write-Host ""
 Write-Host " Deja esta ventana abierta (puedes minimizarla)."
+Write-Host " Los PDF se guardan en Escritorio\Facturas guardadas."
 Write-Host " Para cambiar de impresora, borra config.json y vuelve a abrirlo."
 Write-Host ""
 
@@ -172,6 +173,47 @@ while ($true) {
             Imprimir-Imagen $bytes
             $hora = Get-Date -Format "HH:mm:ss"
             Write-Host "[$hora] Ticket impreso ($recibidos bytes)" -ForegroundColor Green
+            $respuesta = "HTTP/1.1 200 OK`r`nContent-Type: text/plain`r`nContent-Length: 2`r`nConnection: close`r`n`r`nOK"
+        }
+        elseif ($primeraLinea -match "^POST /guardar") {
+            $longitud = 0
+            if ($textoCabecera -match "(?im)^Content-Length:\s*(\d+)") {
+                $longitud = [int]$Matches[1]
+            }
+            if ($longitud -le 0 -or $longitud -gt 20971520) {
+                throw "Tamano de PDF no valido"
+            }
+            $nombre = "Documento.pdf"
+            if ($primeraLinea -match "nombre=([^&\s]+)") {
+                $nombre = [System.Uri]::UnescapeDataString($Matches[1])
+            }
+            # Solo el nombre del archivo, sin carpetas ni caracteres raros.
+            $nombre = [System.IO.Path]::GetFileName($nombre)
+            foreach ($c in [System.IO.Path]::GetInvalidFileNameChars()) {
+                $nombre = $nombre.Replace([string]$c, "_")
+            }
+            if (-not $nombre.ToLower().EndsWith(".pdf")) { $nombre += ".pdf" }
+            $bytes = New-Object byte[] $longitud
+            $recibidos = 0
+            while ($recibidos -lt $longitud) {
+                $leidos = $stream.Read($bytes, $recibidos, $longitud - $recibidos)
+                if ($leidos -eq 0) { break }
+                $recibidos += $leidos
+            }
+            $escritorio = [Environment]::GetFolderPath("Desktop")
+            $carpeta = Join-Path $escritorio "Facturas guardadas"
+            if (-not (Test-Path $carpeta)) {
+                New-Item -ItemType Directory -Path $carpeta | Out-Null
+            }
+            $destino = Join-Path $carpeta $nombre
+            if (Test-Path $destino) {
+                $base = [System.IO.Path]::GetFileNameWithoutExtension($nombre)
+                $sello = Get-Date -Format "HHmmss"
+                $destino = Join-Path $carpeta ($base + "_" + $sello + ".pdf")
+            }
+            [System.IO.File]::WriteAllBytes($destino, $bytes)
+            $hora = Get-Date -Format "HH:mm:ss"
+            Write-Host "[$hora] PDF guardado en $destino" -ForegroundColor Green
             $respuesta = "HTTP/1.1 200 OK`r`nContent-Type: text/plain`r`nContent-Length: 2`r`nConnection: close`r`n`r`nOK"
         }
         else {

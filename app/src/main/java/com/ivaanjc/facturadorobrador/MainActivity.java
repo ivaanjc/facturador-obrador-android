@@ -55,7 +55,7 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.3.3";
+    private static final String VERSION_ACTUAL = "1.0.0";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String URL_VERSION_REMOTA =
             "https://raw.githubusercontent.com/ivaanjc/facturador-obrador/main/version.json";
@@ -1092,7 +1092,7 @@ public final class MainActivity extends Activity {
         Button imprimir = ui.gradientButton("🖨️  Imprimir ticket", ui.orange, Color.rgb(198, 92, 28));
         imprimir.setOnClickListener(v -> {
             holder[0].dismiss();
-            pedirIpEImprimir(factura, numDoc, emisor, cliente, items);
+            pedirIpEImprimir(factura, numDoc, emisor, cliente, items, fileName);
         });
         content.addView(imprimir, ui.matchWrap());
 
@@ -1135,21 +1135,21 @@ public final class MainActivity extends Activity {
     }
 
     private void pedirIpEImprimir(boolean factura, String numDoc, String emisor,
-                                  Cliente cliente, List<Item> items) {
+                                  Cliente cliente, List<Item> items, String fileName) {
         SharedPreferences prefs = getSharedPreferences("facturador", MODE_PRIVATE);
         String ipGuardada = prefs.getString("ip_impresora", "");
         if (ipGuardada == null || ipGuardada.trim().isEmpty()) {
-            mostrarDialogoIp(factura, numDoc, emisor, cliente, items, "");
+            mostrarDialogoIp(factura, numDoc, emisor, cliente, items, fileName, "");
         } else {
-            imprimirTicket(ipGuardada.trim(), factura, numDoc, emisor, cliente, items);
+            imprimirTicket(ipGuardada.trim(), factura, numDoc, emisor, cliente, items, fileName);
         }
     }
 
     private void mostrarDialogoIp(boolean factura, String numDoc, String emisor,
-                                  Cliente cliente, List<Item> items, String ipActual) {
+                                  Cliente cliente, List<Item> items, String fileName, String ipActual) {
         LinearLayout content = ui.column();
         TextView info = ui.text("Escribe la IP del ordenador que muestra la ventana del puente de impresora " +
-                "(algo como 192.168.1.50). El móvil y el ordenador tienen que estar en el mismo Wi-Fi.",
+                "(la de Tailscale, que empieza por 100., o la local si estás en el Wi-Fi de la tienda).",
                 14, ui.muted, false);
         content.addView(info, ui.matchWrap());
         EditText campoIp = ui.input("192.168.1.50", InputType.TYPE_CLASS_TEXT);
@@ -1166,7 +1166,7 @@ public final class MainActivity extends Activity {
             getSharedPreferences("facturador", MODE_PRIVATE)
                     .edit().putString("ip_impresora", ip).apply();
             holder[0].dismiss();
-            imprimirTicket(ip, factura, numDoc, emisor, cliente, items);
+            imprimirTicket(ip, factura, numDoc, emisor, cliente, items, fileName);
         });
         ui.addWithTopMargin(content, guardar, 14);
         Button cancelar = ui.button("Cancelar", ui.surfaceSoft, ui.ink);
@@ -1176,7 +1176,7 @@ public final class MainActivity extends Activity {
     }
 
     private void imprimirTicket(String ip, boolean factura, String numDoc, String emisor,
-                                Cliente cliente, List<Item> items) {
+                                Cliente cliente, List<Item> items, String fileName) {
         Toast.makeText(this, "Enviando ticket a la impresora…", Toast.LENGTH_SHORT).show();
         Executors.newSingleThreadExecutor().execute(() -> {
             try {
@@ -1195,7 +1195,13 @@ public final class MainActivity extends Activity {
                 }
                 int codigo = connection.getResponseCode();
                 if (codigo != 200) throw new IllegalStateException("El puente respondió " + codigo);
-                runOnUiThread(() -> Toast.makeText(this, "🖨️ Ticket impreso", Toast.LENGTH_LONG).show());
+                // Ademas de imprimir, guardar el PDF en el ordenador,
+                // en Escritorio\Facturas guardadas, como hacia la app del PC.
+                boolean guardado = guardarPdfEnPc(ip, fileName);
+                runOnUiThread(() -> Toast.makeText(this,
+                        guardado ? "🖨️ Ticket impreso y PDF guardado en el PC"
+                                : "🖨️ Ticket impreso (el PDF no se pudo guardar en el PC)",
+                        Toast.LENGTH_LONG).show());
             } catch (Exception e) {
                 runOnUiThread(() -> new AlertDialog.Builder(this)
                         .setTitle("No se pudo imprimir")
@@ -1204,10 +1210,41 @@ public final class MainActivity extends Activity {
                                 "de impresora está abierta y que el móvil está en el Wi-Fi de la tienda.")
                         .setNegativeButton("Cerrar", null)
                         .setPositiveButton("Cambiar IP", (d, w) ->
-                                mostrarDialogoIp(factura, numDoc, emisor, cliente, items, ip))
+                                mostrarDialogoIp(factura, numDoc, emisor, cliente, items, fileName, ip))
                         .show());
             }
         });
+    }
+
+    private boolean guardarPdfEnPc(String ip, String fileName) {
+        try {
+            File pdf = new File(new File(getCacheDir(), "pdfs"), fileName);
+            if (!pdf.exists()) return false;
+            byte[] bytes = new byte[(int) pdf.length()];
+            try (InputStream in = new FileInputStream(pdf)) {
+                int leidos = 0;
+                while (leidos < bytes.length) {
+                    int n = in.read(bytes, leidos, bytes.length - leidos);
+                    if (n == -1) break;
+                    leidos += n;
+                }
+            }
+            String nombre = java.net.URLEncoder.encode(fileName, "UTF-8");
+            HttpURLConnection connection = (HttpURLConnection)
+                    new URL("http://" + ip + ":8765/guardar?nombre=" + nombre).openConnection();
+            connection.setConnectTimeout(6000);
+            connection.setReadTimeout(15000);
+            connection.setRequestMethod("POST");
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/pdf");
+            connection.setFixedLengthStreamingMode(bytes.length);
+            try (OutputStream out = connection.getOutputStream()) {
+                out.write(bytes);
+            }
+            return connection.getResponseCode() == 200;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void openPdf(Uri uri) {
