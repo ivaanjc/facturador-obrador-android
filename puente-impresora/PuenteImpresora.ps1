@@ -115,7 +115,7 @@ elseif ($ips.Count -gt 0) {
 }
 Write-Host ""
 Write-Host " Deja esta ventana abierta (puedes minimizarla)."
-Write-Host " Los PDF se guardan en Escritorio\Facturas guardadas."
+Write-Host " Los PDF se guardan en Escritorio\Facturas guardadas\<cliente>."
 Write-Host " Para cambiar de impresora, borra config.json y vuelve a abrirlo."
 Write-Host ""
 
@@ -200,8 +200,19 @@ while ($true) {
                 if ($leidos -eq 0) { break }
                 $recibidos += $leidos
             }
+            $clienteNombre = ""
+            if ($primeraLinea -match "cliente=([^&\s]+)") {
+                $clienteNombre = [System.Uri]::UnescapeDataString($Matches[1])
+            }
+            $clienteNombre = [System.IO.Path]::GetFileName($clienteNombre.Trim())
+            foreach ($c in [System.IO.Path]::GetInvalidFileNameChars()) {
+                $clienteNombre = $clienteNombre.Replace([string]$c, "_")
+            }
             $escritorio = [Environment]::GetFolderPath("Desktop")
             $carpeta = Join-Path $escritorio "Facturas guardadas"
+            if ($clienteNombre -ne "") {
+                $carpeta = Join-Path $carpeta $clienteNombre
+            }
             if (-not (Test-Path $carpeta)) {
                 New-Item -ItemType Directory -Path $carpeta | Out-Null
             }
