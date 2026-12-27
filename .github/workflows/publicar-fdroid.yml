@@ -87,7 +87,7 @@ jobs:
 
       - name: Generar el índice F-Droid
         run: |
-          rm -f fdroid/repo/*.apk
+          rm -f fdroid/repo/*.apk fdroid/repo/.gitkeep
           cp Facturador-Obrador-Android.apk "fdroid/repo/com.ivaanjc.facturadorobrador_${VERSION_CODE}.apk"
           mkdir -p fdroid/repo/icons
           cp fdroid/icons/icon.png fdroid/repo/icons/icon.png
