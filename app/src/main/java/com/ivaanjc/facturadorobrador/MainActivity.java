@@ -55,12 +55,8 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.0.0";
+    private static final String VERSION_ACTUAL = "1.0.1";
     private static final int REQUEST_IMPORT_JSON = 7001;
-    private static final String URL_VERSION_REMOTA =
-            "https://raw.githubusercontent.com/ivaanjc/facturador-obrador/main/version.json";
-    private static final String URL_RELEASES_GITHUB =
-            "https://github.com/ivaanjc/facturador-obrador/releases/latest";
     private static final String EMISOR_DEFECTO =
             "Obrador Belis (Belen Contrera Tubio)\n" +
             "NIF: 28923218M\n" +
@@ -119,8 +115,6 @@ public final class MainActivity extends Activity {
             store.lastWarning = null;
         }
 
-        new Handler(Looper.getMainLooper()).postDelayed(
-                () -> comprobarActualizacion(false), 1000);
     }
 
     @Override
@@ -239,12 +233,6 @@ public final class MainActivity extends Activity {
         titles.addView(subtitle);
         top.addView(titles, ui.weighted(1));
 
-        Button update = ui.button("🔄", Color.argb(55, 255, 255, 255), Color.WHITE);
-        update.setTextSize(19);
-        update.setContentDescription("Buscar actualizaciones");
-        update.setMinWidth(ui.dp(52));
-        update.setOnClickListener(v -> comprobarActualizacion(true));
-        top.addView(update, new LinearLayout.LayoutParams(ui.dp(54), ui.dp(54)));
         header.addView(top);
 
         lblNumDoc = ui.text("", 14, Color.WHITE, true);
@@ -1266,126 +1254,6 @@ public final class MainActivity extends Activity {
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(Intent.createChooser(intent, "Compartir PDF"));
     }
-
-    private void comprobarActualizacion(boolean manual) {
-        Executors.newSingleThreadExecutor().execute(() -> {
-            try {
-                String url = URL_VERSION_REMOTA + "?nocache=" + (System.currentTimeMillis() / 1000);
-                HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
-                connection.setConnectTimeout(10000);
-                connection.setReadTimeout(10000);
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android)");
-                connection.setRequestProperty("Cache-Control", "no-cache");
-                connection.setRequestProperty("Pragma", "no-cache");
-
-                StringBuilder body = new StringBuilder();
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                        connection.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) body.append(line);
-                } finally {
-                    connection.disconnect();
-                }
-
-                JSONObject data = new JSONObject(body.toString());
-                String versionRemota = data.optString("version", "").trim();
-                String urlDestino = data.optString("url", null);
-                boolean hayNueva = !versionRemota.isEmpty() &&
-                        compareVersions(versionRemota, VERSION_ACTUAL) > 0;
-                runOnUiThread(() -> {
-                    if (hayNueva) showUpdateDialog(versionRemota, urlDestino);
-                    else if (manual) {
-                        showMessage("Sin actualizaciones",
-                                "Ya tienes la versión más reciente (v" + VERSION_ACTUAL + ").");
-                    }
-                });
-            } catch (Exception e) {
-                if (manual) {
-                    runOnUiThread(() -> showMessage("Error de conexión",
-                            "No se pudo comprobar el estado de actualización:\n" + e.getMessage()));
-                }
-            }
-        });
-    }
-
-    private int compareVersions(String a, String b) {
-        int[] va = parseVersion(a);
-        int[] vb = parseVersion(b);
-        int length = Math.max(va.length, vb.length);
-        for (int i = 0; i < length; i++) {
-            int x = i < va.length ? va[i] : 0;
-            int y = i < vb.length ? vb[i] : 0;
-            if (x != y) return Integer.compare(x, y);
-        }
-        return 0;
-    }
-
-    private int[] parseVersion(String version) {
-        try {
-            String clean = version.trim();
-            if (clean.startsWith("v") || clean.startsWith("V")) clean = clean.substring(1);
-            String[] parts = clean.split("\\.");
-            int[] result = new int[parts.length];
-            for (int i = 0; i < parts.length; i++) result[i] = Integer.parseInt(parts[i]);
-            return result;
-        } catch (Exception e) {
-            return new int[]{0, 0, 0};
-        }
-    }
-
-    private void showUpdateDialog(String versionRemota, String urlDestino) {
-        final String destination = (urlDestino == null || urlDestino.trim().isEmpty() ||
-                urlDestino.trim().toLowerCase(Locale.US).endsWith(".exe"))
-                ? URL_RELEASES_GITHUB : urlDestino.trim();
-
-        LinearLayout content = ui.column();
-        AlertDialog[] holder = new AlertDialog[1];
-        TextView icon = ui.text("🚀", 40, ui.teal, false);
-        icon.setGravity(Gravity.CENTER);
-        content.addView(icon, ui.matchWrap());
-        TextView title = ui.text("¡Nueva versión disponible!", 21, ui.ink, true);
-        title.setGravity(Gravity.CENTER);
-        content.addView(title, ui.matchWrap());
-
-        LinearLayout card = ui.column();
-        card.setBackground(ui.rounded(ui.surfaceSoft, 16));
-        card.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12));
-        card.addView(versionRow("Versión instalada:", "v" + VERSION_ACTUAL, ui.muted), ui.matchWrap());
-        card.addView(versionRow("Nueva versión:", "v" + versionRemota, ui.teal), ui.matchWrap());
-        ui.addWithTopMargin(content, card, 14);
-
-        TextView subtitle = ui.text("¿Deseas ir a GitHub para descargar la última versión?",
-                14, ui.muted, false);
-        subtitle.setGravity(Gravity.CENTER);
-        subtitle.setPadding(0, ui.dp(12), 0, ui.dp(12));
-        content.addView(subtitle, ui.matchWrap());
-
-        LinearLayout buttons = ui.row();
-        Button later = ui.outlineButton("Más tarde");
-        later.setOnClickListener(v -> holder[0].dismiss());
-        buttons.addView(later, ui.weighted(1));
-        Button update = ui.gradientButton("Actualizar ahora", ui.teal, ui.tealDark);
-        update.setOnClickListener(v -> {
-            holder[0].dismiss();
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(destination)));
-        });
-        LinearLayout.LayoutParams params = ui.weighted(1.25f);
-        params.leftMargin = ui.dp(8);
-        buttons.addView(update, params);
-        content.addView(buttons, ui.matchWrap());
-
-        holder[0] = showCustomDialog(content);
-    }
-
-    private View versionRow(String label, String value, int valueColor) {
-        LinearLayout row = ui.row();
-        row.addView(ui.text(label, 14, ui.ink, false), ui.weighted(1));
-        TextView version = ui.text(value, 15, valueColor, true);
-        version.setGravity(Gravity.END);
-        row.addView(version, ui.weighted(1));
-        return row;
-    }
-
 
     private String mensajeDocumento(Cliente cliente, String numDoc, double total, boolean factura) {
         String saludo = cliente == null || cliente.nombre.trim().isEmpty() ? "Hola" :
