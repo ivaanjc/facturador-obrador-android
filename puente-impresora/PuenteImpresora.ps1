@@ -64,8 +64,8 @@ function Imprimir-Imagen([byte[]]$bytes) {
         if (-not $doc.PrinterSettings.IsValid) {
             throw "La impresora '$($config.impresora)' no esta disponible"
         }
-        # Papel de 80 mm de ancho; el alto segun la imagen del ticket.
-        $anchoPapel = 315  # 80 mm en centesimas de pulgada
+        # Epson TM-T20: papel de 80 mm, area imprimible de 72 mm.
+        $anchoPapel = 283  # 72 mm en centesimas de pulgada
         $altoPapel = [int]($anchoPapel * $imagen.Height / $imagen.Width)
         if ($altoPapel -lt 100) { $altoPapel = 100 }
         if ($altoPapel -gt 2000) { $altoPapel = 2000 }
@@ -73,7 +73,7 @@ function Imprimir-Imagen([byte[]]$bytes) {
         $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
         $doc.add_PrintPage({
             param($sender, $e)
-            $margen = [int]($e.PageBounds.Width * 0.035)
+            $margen = [int]($e.PageBounds.Width * 0.02)
             $e.Graphics.DrawImage($imagen, $margen, 0, $e.PageBounds.Width - 2 * $margen, $e.PageBounds.Height)
             $e.HasMorePages = $false
         })

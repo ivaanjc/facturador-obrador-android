@@ -17,12 +17,14 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Dibuja el ticket como imagen de 576 px de ancho (80 mm a 203 dpi),
+ * Dibuja el ticket como imagen de 512 px de ancho. La Epson TM-T20 usa
+ * papel de 80 mm pero su area imprimible real es de unos 72 mm, asi que
+ * todo el contenido cabe dentro de ese ancho con margen a ambos lados.
  * que es lo que se envia al puente de impresora del ordenador.
  */
 final class TicketImage {
-    private static final int WIDTH = 576;
-    private static final float MARGIN = 36f;
+    private static final int WIDTH = 512;
+    private static final float MARGIN = 20f;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Canvas canvas;
@@ -57,8 +59,10 @@ final class TicketImage {
 
         setFont(29, true);
         String titulo = esFactura ? "FACTURA SIMPLIFICADA" : "TICKET DE VENTA";
-        drawCentered(titulo);
-        y += 36;
+        for (String linea : wrap(titulo, WIDTH - MARGIN * 2)) {
+            drawCentered(linea);
+            y += 36;
+        }
         setFont(26, true);
         drawCentered(numDoc);
         y += 34;
@@ -86,8 +90,8 @@ final class TicketImage {
         y += 32;
         setFont(22, true);
         canvas.drawText("Articulo", MARGIN, y, paint);
-        drawRight("Cant", 340, y);
-        drawRight("Precio", 435, y);
+        drawRight("Cant", 305, y);
+        drawRight("Precio", 395, y);
         drawRight("Total", WIDTH - MARGIN, y);
         y += 14;
         line();
@@ -95,13 +99,13 @@ final class TicketImage {
 
         setFont(23, false);
         for (Item item : items) {
-            List<String> lines = wrap(item.desc, 235);
+            List<String> lines = wrap(item.desc, 205);
             float rowY = y;
             for (int i = 0; i < lines.size(); i++) {
                 canvas.drawText(lines.get(i), MARGIN, rowY + i * 29, paint);
             }
-            drawRight(String.format(Locale.US, "%.1f", item.cant), 340, rowY);
-            drawRight(String.format(Locale.US, "%.2f", item.precio), 435, rowY);
+            drawRight(String.format(Locale.US, "%.1f", item.cant), 305, rowY);
+            drawRight(String.format(Locale.US, "%.2f", item.precio), 395, rowY);
             drawRight(String.format(Locale.US, "%.2f", item.total()), WIDTH - MARGIN, rowY);
             y += Math.max(34, lines.size() * 29 + 6);
         }
@@ -118,9 +122,8 @@ final class TicketImage {
         setFont(23, false);
         for (Map.Entry<Integer, Double> entry : ivaDesglose.entrySet()) {
             double cuota = entry.getValue() * entry.getKey() / 100.0;
-            canvas.drawText(String.format(Locale.US, "IVA %d%%: Base %.2f | Cuota %.2f",
-                    entry.getKey(), entry.getValue(), cuota), MARGIN, y, paint);
-            y += 27;
+            drawWrapped(String.format(Locale.US, "IVA %d%%: Base %.2f | Cuota %.2f",
+                    entry.getKey(), entry.getValue(), cuota), 27);
         }
 
         y += 24;
