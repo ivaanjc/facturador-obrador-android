@@ -5,7 +5,9 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -26,6 +28,7 @@ import android.widget.ArrayAdapter;
 import android.widget.AutoCompleteTextView;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -52,7 +55,7 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.1.0";
+    private static final String VERSION_ACTUAL = "1.2.0";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String URL_VERSION_REMOTA =
             "https://raw.githubusercontent.com/ivaanjc/facturador-obrador/main/version.json";
@@ -88,6 +91,7 @@ public final class MainActivity extends Activity {
     private TextView lblIvaTotal;
     private TextView lblTotal;
     private Button btnGenerar;
+    private View dataCard;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -188,7 +192,10 @@ public final class MainActivity extends Activity {
         content.addView(buildEmissionCard());
         content.addView(buildClientCard());
         content.addView(buildProductCard());
-        content.addView(buildDataCard());
+        if (!datosYaImportados()) {
+            dataCard = buildDataCard();
+            content.addView(dataCard);
+        }
         content.addView(buildItemsCard());
         content.addView(buildTotalsCard());
 
@@ -202,6 +209,15 @@ public final class MainActivity extends Activity {
         header.setPadding(ui.dp(20), ui.dp(20), ui.dp(16), ui.dp(18));
 
         LinearLayout top = ui.row();
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.logo);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logo.setBackground(ui.rounded(Color.WHITE, 16));
+        logo.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
+        logo.setContentDescription("Logo de Obrador Belis");
+        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(ui.dp(76), ui.dp(84));
+        logoParams.rightMargin = ui.dp(14);
+        top.addView(logo, logoParams);
         LinearLayout titles = ui.column();
         TextView title = ui.text("Obrador Belis", 27, Color.WHITE, true);
         TextView subtitle = ui.text("Facturación  ·  v" + VERSION_ACTUAL, 14,
@@ -941,10 +957,17 @@ public final class MainActivity extends Activity {
             try {
                 File dir = new File(getCacheDir(), "pdfs");
                 if (!dir.exists()) dir.mkdirs();
+                android.graphics.Bitmap logo = BitmapFactory.decodeResource(getResources(), R.drawable.logo);
+                // Descarga: mismo tamaño de siempre (80 x 220 mm), con el logo.
                 File pdfFile = new File(dir, nombreSalida);
-                new PdfGenerator().generate(pdfFile, factura, numDoc, emisor, clienteObj, itemsCopy);
+                new PdfGenerator().generate(pdfFile, factura, numDoc, emisor, clienteObj, itemsCopy, logo, false);
                 saveToDownloads(pdfFile, nombreSalida);
+                // Envío por WhatsApp/correo: folio A4 con el logo.
+                String nombreA4 = nombreSalida.replace(".pdf", "_A4.pdf");
+                File pdfA4 = new File(dir, nombreA4);
+                new PdfGenerator().generate(pdfA4, factura, numDoc, emisor, clienteObj, itemsCopy, logo, true);
                 Uri uri = PdfProvider.uriFor(nombreSalida);
+                Uri uriA4 = PdfProvider.uriFor(nombreA4);
                 double totalDocumento = 0;
                 for (Item item : itemsCopy) totalDocumento += item.total();
                 final double totalFinal = totalDocumento;
@@ -957,7 +980,7 @@ public final class MainActivity extends Activity {
                     }
                     limpiarItems();
                     updateModeButtons();
-                    showPdfSuccess(nombreSalida, uri, clienteObj, numDoc, totalFinal, factura);
+                    showPdfSuccess(nombreSalida, uri, uriA4, clienteObj, numDoc, totalFinal, factura);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -1018,7 +1041,7 @@ public final class MainActivity extends Activity {
         while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
     }
 
-    private void showPdfSuccess(String fileName, Uri uri, Cliente cliente, String numDoc,
+    private void showPdfSuccess(String fileName, Uri uri, Uri uriA4, Cliente cliente, String numDoc,
                                 double total, boolean factura) {
         LinearLayout content = ui.column();
         AlertDialog[] holder = new AlertDialog[1];
@@ -1032,7 +1055,8 @@ public final class MainActivity extends Activity {
                 "\nPara: " + cliente.nombre.trim();
         TextView detail = ui.text(fileName + destino +
                         "\nTotal: " + money(total) +
-                        "\nGuardado en Descargas/Facturador Obrador",
+                        "\nGuardado en Descargas/Facturador Obrador (80 mm)" +
+                        "\nPor WhatsApp o correo se envía en folio A4",
                 14, ui.muted, false);
         detail.setGravity(Gravity.CENTER);
         detail.setPadding(0, ui.dp(8), 0, ui.dp(14));
@@ -1041,14 +1065,14 @@ public final class MainActivity extends Activity {
         Button whatsapp = ui.gradientButton("💬  Enviar por WhatsApp", Color.rgb(37, 211, 102), Color.rgb(18, 140, 126));
         whatsapp.setOnClickListener(v -> {
             holder[0].dismiss();
-            shareWhatsApp(uri, cliente, numDoc, total, factura);
+            shareWhatsApp(uriA4, cliente, numDoc, total, factura);
         });
         content.addView(whatsapp, ui.matchWrap());
 
         Button correo = ui.gradientButton("✉️  Enviar por correo", ui.teal, ui.tealDark);
         correo.setOnClickListener(v -> {
             holder[0].dismiss();
-            shareEmail(uri, cliente, numDoc, total, factura);
+            shareEmail(uriA4, cliente, numDoc, total, factura);
         });
         ui.addWithTopMargin(content, correo, 8);
 
@@ -1481,7 +1505,29 @@ public final class MainActivity extends Activity {
 
         actualizarCombos(clienteActual, productoActual);
         updateModeButtons();
+        marcarDatosImportados();
         Toast.makeText(this, "Datos del PC guardados en el móvil", Toast.LENGTH_LONG).show();
+    }
+
+    private boolean datosYaImportados() {
+        SharedPreferences prefs = getSharedPreferences("facturador", MODE_PRIVATE);
+        if (prefs.getBoolean("datos_importados", false)) return true;
+        // Quien ya importó con una versión anterior tiene más datos que los de
+        // ejemplo de una instalación nueva (1 cliente y 3 productos).
+        boolean pareceImportado = clientes.size() > 1 || productos.size() > 3;
+        if (pareceImportado) {
+            prefs.edit().putBoolean("datos_importados", true).apply();
+        }
+        return pareceImportado;
+    }
+
+    private void marcarDatosImportados() {
+        getSharedPreferences("facturador", MODE_PRIVATE)
+                .edit().putBoolean("datos_importados", true).apply();
+        if (dataCard != null && dataCard.getParent() instanceof ViewGroup) {
+            ((ViewGroup) dataCard.getParent()).removeView(dataCard);
+            dataCard = null;
+        }
     }
 
     private void showMessage(String title, String message) {

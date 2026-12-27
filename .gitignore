@@ -12,3 +12,5 @@ build/
 *.aab
 *.idsig
 _site/
+app/src/main/res/drawable-nodpi/logo.jpg
+app/src/main/res/drawable-nodpi/logo_icon.png

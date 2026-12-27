@@ -9,7 +9,7 @@ BUILD_TOOLS="$SDK/build-tools/35.0.0"
 ANDROID_JAR="$SDK/platforms/android-35/android.jar"
 OUT="$ROOT/build"
 VERSION_CODE="${VERSION_CODE:-110}"
-VERSION_NAME="${VERSION_NAME:-1.1.0}"
+VERSION_NAME="${VERSION_NAME:-1.2.0}"
 GEN="$OUT/generated"
 CLASSES="$OUT/classes"
 DEX="$OUT/dex"
@@ -21,6 +21,11 @@ for required in "$BUILD_TOOLS/aapt2" "$BUILD_TOOLS/d8" "$BUILD_TOOLS/zipalign" "
         exit 1
     fi
 done
+
+# El logo y el icono se guardan en base64 (texto) y se decodifican al compilar.
+mkdir -p "$ROOT/app/src/main/res/drawable-nodpi"
+base64 --decode "$ROOT/app/logo.jpg.b64" > "$ROOT/app/src/main/res/drawable-nodpi/logo.jpg"
+base64 --decode "$ROOT/app/logo_icon.png.b64" > "$ROOT/app/src/main/res/drawable-nodpi/logo_icon.png"
 
 rm -rf "$OUT"
 mkdir -p "$GEN" "$CLASSES" "$DEX"

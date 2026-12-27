@@ -1,8 +1,10 @@
 package com.ivaanjc.facturadorobrador;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.pdf.PdfDocument;
 
@@ -16,22 +18,36 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
-/** PDF equivalente al ticket de 80 x 220 mm generado con FPDF en escritorio. */
+/**
+ * Genera el documento en dos tamaños, ambos con el logo de Obrador Belis:
+ * folio A4 (595 x 842 pt) para enviar por WhatsApp o correo, y el tamaño
+ * de siempre, 80 x 220 mm (227 x 624 pt), para el PDF descargado.
+ */
 final class PdfGenerator {
-    private static final int PAGE_WIDTH = 227;   // 80 mm en puntos
-    private static final int PAGE_HEIGHT = 624;  // 220 mm en puntos
-    private static final float MARGIN = 11f;
-    private static final float CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
-
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private PdfDocument document;
     private PdfDocument.Page page;
     private Canvas canvas;
+    private Bitmap logo;
+    private boolean a4;
+    private int pageWidth;
+    private int pageHeight;
+    private float margin;
     private int pageNumber;
     private float y;
 
+    private float contentWidth() {
+        return pageWidth - margin * 2;
+    }
+
     void generate(File output, boolean esFactura, String numDoc, String emisor, Cliente cliente,
-                  List<Item> items) throws Exception {
+                  List<Item> items, Bitmap logoBitmap, boolean folioA4) throws Exception {
+        logo = logoBitmap;
+        a4 = folioA4;
+        pageWidth = a4 ? 595 : 227;    // A4 / 80 mm en puntos
+        pageHeight = a4 ? 842 : 624;   // A4 / 220 mm en puntos
+        margin = a4 ? 42f : 11f;
+
         double base = 0;
         double totalIva = 0;
         Map<Integer, Double> ivaDesglose = new TreeMap<>();
@@ -47,84 +63,91 @@ final class PdfGenerator {
         startPage();
 
         drawLogo();
-        y += 8;
+        y += a4 ? 14 : 8;
 
-        setFont(11, true, false, Color.BLACK);
+        setFont(a4 ? 16 : 11, true, false, Color.rgb(43, 32, 24));
         String titulo = esFactura ? "FACTURA SIMPLIFICADA: " + numDoc : "TICKET DE VENTA: " + numDoc;
-        drawCenteredWrapped(titulo, 13);
+        drawCenteredWrapped(titulo, a4 ? 20 : 13);
         y += 2;
 
-        setFont(8, false, false, Color.DKGRAY);
+        setFont(a4 ? 10.5f : 8, false, false, Color.DKGRAY);
         String fecha = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
         drawCentered("Fecha: " + fecha);
-        y += 16;
+        y += a4 ? 26 : 16;
 
-        drawSection("DATOS DEL EMISOR");
-        setFont(8.5f, false, false, Color.BLACK);
-        drawWrapped(emisor, MARGIN, CONTENT_WIDTH, 11);
-        y += 6;
-
-        if (esFactura && cliente != null && cliente.nombre != null && !cliente.nombre.trim().isEmpty()) {
-            drawSection("CLIENTE");
+        if (a4) {
+            drawIssuerAndClient(esFactura, emisor, cliente);
+        } else {
+            drawSection("DATOS DEL EMISOR");
             setFont(8.5f, false, false, Color.BLACK);
-            String info = cliente.nombre + "\nNIF/CIF: " + cliente.nif + "\nDir: " + cliente.domicilio;
-            drawWrapped(info, MARGIN, CONTENT_WIDTH, 11);
+            drawWrapped(emisor, margin, contentWidth(), 11);
             y += 6;
+            if (esFactura && cliente != null && cliente.nombre != null && !cliente.nombre.trim().isEmpty()) {
+                drawSection("CLIENTE");
+                setFont(8.5f, false, false, Color.BLACK);
+                String info = cliente.nombre + "\nNIF/CIF: " + cliente.nif + "\nDir: " + cliente.domicilio;
+                drawWrapped(info, margin, contentWidth(), 11);
+                y += 6;
+            }
         }
 
         drawTableHeader();
 
-        setFont(8, false, false, Color.BLACK);
+        float fontItems = a4 ? 10.5f : 8;
+        float lineItems = a4 ? 14 : 10.5f;
+        setFont(fontItems, false, false, Color.BLACK);
         for (Item item : items) {
-            List<String> descLines = wrap(item.desc, 74);
-            float rowHeight = Math.max(13, descLines.size() * 10.5f + 3);
-            if (y + rowHeight > PAGE_HEIGHT - 24) {
+            List<String> descLines = wrap(item.desc, descWidth());
+            float rowHeight = Math.max(a4 ? 18 : 13, descLines.size() * lineItems + 4);
+            if (y + rowHeight > pageHeight - (a4 ? 48 : 24)) {
                 finishPage();
                 startPage();
                 drawTableHeader();
-                setFont(8, false, false, Color.BLACK);
+                setFont(fontItems, false, false, Color.BLACK);
             }
             float rowY = y;
+            float baseline = rowY + (a4 ? 12 : 9);
             for (int i = 0; i < descLines.size(); i++) {
-                canvas.drawText(descLines.get(i), MARGIN, rowY + 9 + i * 10.5f, paint);
+                canvas.drawText(descLines.get(i), margin, baseline + i * lineItems, paint);
             }
-            drawRight(String.format(Locale.US, "%.1f", item.cant), MARGIN + 102, rowY + 9);
-            drawRight(String.format(Locale.US, "%.2f", item.precio), MARGIN + 142, rowY + 9);
-            drawCenteredAt(item.iva + "%", MARGIN + 154, rowY + 9);
-            drawRight(String.format(Locale.US, "%.2f", item.total()), PAGE_WIDTH - MARGIN, rowY + 9);
+            drawRight(String.format(Locale.US, "%.1f", item.cant), colCant(), baseline);
+            drawRight(String.format(Locale.US, "%.2f", item.precio), colPrecio(), baseline);
+            drawCenteredAt(item.iva + "%", colIva(), baseline);
+            drawRight(String.format(Locale.US, "%.2f", item.total()), pageWidth - margin, baseline);
             y += rowHeight;
         }
 
-        y += 5;
+        y += a4 ? 8 : 5;
         line();
-        y += 8;
+        y += a4 ? 14 : 8;
 
-        // Bloque de totales junto, como en el original.
-        float totalsHeight = 62 + ivaDesglose.size() * 10;
-        if (y + totalsHeight > PAGE_HEIGHT - 18) {
+        float totalsHeight = (a4 ? 92 : 62) + ivaDesglose.size() * (a4 ? 14 : 10);
+        if (y + totalsHeight > pageHeight - (a4 ? 36 : 18)) {
             finishPage();
             startPage();
         }
 
-        setFont(9, false, false, Color.BLACK);
+        setFont(a4 ? 11.5f : 9, false, false, Color.BLACK);
         drawTotalRow("Base Imponible:", String.format(Locale.US, "%.2f EUR", base), false);
         drawTotalRow("Cuota IVA:", String.format(Locale.US, "%.2f EUR", totalIva), false);
-        setFont(10.5f, true, false, Color.BLACK);
+        setFont(a4 ? 14 : 10.5f, true, false, Color.rgb(43, 32, 24));
         drawTotalRow("TOTAL:", String.format(Locale.US, "%.2f EUR", total), true);
 
         if (!ivaDesglose.isEmpty()) {
             y += 3;
-            setFont(7.5f, false, false, Color.DKGRAY);
+            setFont(a4 ? 9.5f : 7.5f, false, false, Color.DKGRAY);
             for (Map.Entry<Integer, Double> entry : ivaDesglose.entrySet()) {
                 double cuota = entry.getValue() * entry.getKey() / 100.0;
-                canvas.drawText(String.format(Locale.US, "IVA %d%%: Base %.2f EUR | Cuota %.2f EUR",
-                        entry.getKey(), entry.getValue(), cuota), MARGIN, y, paint);
-                y += 10;
+                String texto = String.format(Locale.US, "IVA %d%%: Base %.2f EUR | Cuota %.2f EUR",
+                        entry.getKey(), entry.getValue(), cuota);
+                if (a4) drawRight(texto, pageWidth - margin, y);
+                else canvas.drawText(texto, margin, y, paint);
+                y += a4 ? 14 : 10;
             }
         }
 
-        y += 10;
-        setFont(8, false, true, Color.DKGRAY);
+        y += a4 ? 22 : 10;
+        setFont(a4 ? 11 : 8, false, true, Color.DKGRAY);
         drawCentered("Gracias por su visita");
 
         finishPage();
@@ -137,13 +160,57 @@ final class PdfGenerator {
         }
     }
 
+    private void drawIssuerAndClient(boolean esFactura, String emisor, Cliente cliente) {
+        float colWidth = contentWidth() / 2 - 10;
+        float leftX = margin;
+        float rightX = margin + contentWidth() / 2 + 10;
+        float top = y;
+
+        setFont(10.5f, true, false, Color.rgb(43, 32, 24));
+        canvas.drawText("DATOS DEL EMISOR", leftX, y, paint);
+        boolean hayCliente = esFactura && cliente != null && cliente.nombre != null
+                && !cliente.nombre.trim().isEmpty();
+        if (hayCliente) canvas.drawText("CLIENTE", rightX, y, paint);
+        y += 6;
+        line();
+        y += 16;
+
+        float startY = y;
+        setFont(10.5f, false, false, Color.BLACK);
+        drawWrapped(emisor, leftX, colWidth, 14);
+        float leftEnd = y;
+        if (hayCliente) {
+            y = startY;
+            String info = cliente.nombre + "\nNIF/CIF: " + cliente.nif + "\nDir: " + cliente.domicilio;
+            drawWrapped(info, rightX, colWidth, 14);
+            y = Math.max(leftEnd, y);
+        }
+        y += 12;
+    }
+
+    private float descWidth() {
+        return a4 ? 250 : 74;
+    }
+
+    private float colCant() {
+        return a4 ? margin + 330 : margin + 102;
+    }
+
+    private float colPrecio() {
+        return a4 ? margin + 405 : margin + 142;
+    }
+
+    private float colIva() {
+        return a4 ? margin + 445 : margin + 154;
+    }
+
     private void startPage() {
         pageNumber++;
-        PdfDocument.PageInfo info = new PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create();
+        PdfDocument.PageInfo info = new PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create();
         page = document.startPage(info);
         canvas = page.getCanvas();
         canvas.drawColor(Color.WHITE);
-        y = MARGIN + 4;
+        y = margin + 4;
     }
 
     private void finishPage() {
@@ -151,25 +218,25 @@ final class PdfGenerator {
     }
 
     private void drawLogo() {
-        float cx = PAGE_WIDTH / 2f;
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(Color.rgb(43, 122, 120));
-        canvas.drawCircle(cx, y + 22, 22, paint);
-        paint.setColor(Color.rgb(232, 131, 58));
-        canvas.drawCircle(cx + 17, y + 6, 6, paint);
-        setFont(22, true, false, Color.WHITE);
-        paint.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText("B", cx, y + 30, paint);
-        paint.setTextAlign(Paint.Align.LEFT);
-        y += 50;
-        setFont(8, true, false, Color.rgb(43, 122, 120));
-        drawCentered("OBRADOR BELIS");
-        y += 12;
+        if (logo == null) return;
+        float targetHeight = a4 ? 150 : 72;
+        float scale = targetHeight / logo.getHeight();
+        float targetWidth = logo.getWidth() * scale;
+        float maxWidth = contentWidth();
+        if (targetWidth > maxWidth) {
+            targetWidth = maxWidth;
+            targetHeight = logo.getHeight() * (maxWidth / logo.getWidth());
+        }
+        float left = (pageWidth - targetWidth) / 2f;
+        RectF dest = new RectF(left, y, left + targetWidth, y + targetHeight);
+        paint.setFilterBitmap(true);
+        canvas.drawBitmap(logo, null, dest, paint);
+        y += targetHeight;
     }
 
     private void drawSection(String title) {
         setFont(9, true, false, Color.BLACK);
-        canvas.drawText(title, MARGIN, y, paint);
+        canvas.drawText(title, margin, y, paint);
         y += 4;
         line();
         y += 11;
@@ -177,29 +244,34 @@ final class PdfGenerator {
 
     private void drawTableHeader() {
         line();
-        y += 11;
-        setFont(8, true, false, Color.BLACK);
-        canvas.drawText("Articulo", MARGIN, y, paint);
-        drawCenteredAt("Cant", MARGIN + 92, y);
-        drawRight("Precio", MARGIN + 142, y);
-        drawCenteredAt("IVA", MARGIN + 154, y);
-        drawRight("Total", PAGE_WIDTH - MARGIN, y);
-        y += 5;
+        y += a4 ? 16 : 11;
+        setFont(a4 ? 10.5f : 8, true, false, Color.rgb(43, 32, 24));
+        canvas.drawText("Articulo", margin, y, paint);
+        drawCenteredAt("Cant", colCant() - (a4 ? 14 : 10), y);
+        drawRight("Precio", colPrecio(), y);
+        drawCenteredAt("IVA", colIva(), y);
+        drawRight("Total", pageWidth - margin, y);
+        y += a4 ? 7 : 5;
         line();
-        y += 8;
+        y += a4 ? 12 : 8;
     }
 
     private void drawTotalRow(String label, String value, boolean big) {
-        canvas.drawText(label, MARGIN, y, paint);
-        drawRight(value, PAGE_WIDTH - MARGIN, y);
-        y += big ? 16 : 13;
+        if (a4) {
+            float labelX = pageWidth - margin - 230;
+            canvas.drawText(label, labelX, y, paint);
+        } else {
+            canvas.drawText(label, margin, y, paint);
+        }
+        drawRight(value, pageWidth - margin, y);
+        y += big ? (a4 ? 22 : 16) : (a4 ? 17 : 13);
     }
 
     private void line() {
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(0.7f);
-        paint.setColor(Color.rgb(90, 90, 90));
-        canvas.drawLine(MARGIN, y, PAGE_WIDTH - MARGIN, y, paint);
+        paint.setStrokeWidth(a4 ? 0.9f : 0.7f);
+        paint.setColor(Color.rgb(150, 125, 95));
+        canvas.drawLine(margin, y, pageWidth - margin, y, paint);
         paint.setStyle(Paint.Style.FILL);
     }
 
@@ -214,7 +286,7 @@ final class PdfGenerator {
 
     private void drawCentered(String text) {
         paint.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText(text, PAGE_WIDTH / 2f, y, paint);
+        canvas.drawText(text, pageWidth / 2f, y, paint);
         paint.setTextAlign(Paint.Align.LEFT);
     }
 
@@ -231,7 +303,7 @@ final class PdfGenerator {
     }
 
     private void drawCenteredWrapped(String text, float lineHeight) {
-        for (String line : wrap(text, CONTENT_WIDTH)) {
+        for (String line : wrap(text, contentWidth())) {
             drawCentered(line);
             y += lineHeight;
         }
