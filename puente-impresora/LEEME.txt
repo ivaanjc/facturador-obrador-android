@@ -23,14 +23,18 @@ USO DIARIO
 ----------
 - El ordenador tiene que estar encendido y con la ventana del puente
   abierta (puede estar minimizada).
-- El movil y el ordenador tienen que estar en el mismo Wi-Fi.
+- Con Tailscale instalado en el ordenador y en el movil (misma
+  cuenta), no hace falta estar en el mismo Wi-Fi: la app usa la IP
+  de Tailscale del ordenador, la que empieza por 100. y nunca cambia.
+  Tailscale se descarga gratis de tailscale.com.
 - En la app, al generar el documento, pulsa "Imprimir ticket".
 
 SI ALGO FALLA
 -------------
 - "No se pudo conectar": comprueba que el puente esta abierto, que
-  la IP escrita en la app es la que muestra la ventana del puente y
-  que el movil esta en el Wi-Fi de la tienda.
+  la IP escrita en la app es la de Tailscale que muestra la ventana
+  del puente y que Tailscale esta conectado en el movil y en el
+  ordenador.
 - La IP del ordenador puede cambiar si el router se reinicia. Si
   pasa, mira la IP nueva en la ventana del puente y corrigela en
   la app (al fallar la impresion, la app ofrece cambiarla).

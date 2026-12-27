@@ -96,9 +96,21 @@ Write-Host " Puente de impresora de Obrador Belis en marcha" -ForegroundColor Cy
 Write-Host "===============================================" -ForegroundColor Cyan
 Write-Host " Impresora: $($config.impresora)"
 Write-Host " Puerto:    $puerto"
-if ($ips.Count -gt 0) {
-    Write-Host " En la app escribe esta IP del ordenador:"
+$ipsTailscale = @($ips | Where-Object { $_ -match "^100\." })
+$ipsLocales = @($ips | Where-Object { $_ -notmatch "^100\." })
+if ($ipsTailscale.Count -gt 0) {
+    Write-Host " En la app escribe esta IP de Tailscale (funciona desde cualquier sitio):"
+    foreach ($ip in $ipsTailscale) { Write-Host "    $ip" -ForegroundColor Green }
+    if ($ipsLocales.Count -gt 0) {
+        Write-Host " IP local, solo dentro del Wi-Fi de la tienda:"
+        foreach ($ip in $ipsLocales) { Write-Host "    $ip" }
+    }
+}
+elseif ($ips.Count -gt 0) {
+    Write-Host " En la app escribe esta IP del ordenador (solo vale en el mismo Wi-Fi):"
     foreach ($ip in $ips) { Write-Host "    $ip" -ForegroundColor Green }
+    Write-Host " Para imprimir desde cualquier sitio, instala Tailscale en este" -ForegroundColor Yellow
+    Write-Host " ordenador y en el movil con la misma cuenta, y vuelve a abrir el puente." -ForegroundColor Yellow
 }
 Write-Host ""
 Write-Host " Deja esta ventana abierta (puedes minimizarla)."
