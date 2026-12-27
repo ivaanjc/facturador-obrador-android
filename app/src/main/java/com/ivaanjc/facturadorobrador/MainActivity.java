@@ -55,7 +55,7 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.0.7";
+    private static final String VERSION_ACTUAL = "1.0.8";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String EMISOR_DEFECTO =
             "Obrador Belis (Belen Contrera Tubio)\n" +
@@ -114,6 +114,7 @@ public final class MainActivity extends Activity {
             showMessage("Aviso de lectura", store.lastWarning);
             store.lastWarning = null;
         }
+        programarColaPc();
 
     }
 
@@ -1186,9 +1187,10 @@ public final class MainActivity extends Activity {
                 // Ademas de imprimir, guardar el PDF en el ordenador,
                 // en Escritorio\Facturas guardadas, como hacia la app del PC.
                 boolean guardado = guardarPdfEnPc(ip, fileName, cliente);
+                if (!guardado) encolarParaPc(fileName, cliente);
                 runOnUiThread(() -> Toast.makeText(this,
                         guardado ? "🖨️ Ticket impreso y PDF guardado en el PC"
-                                : "🖨️ Ticket impreso (el PDF no se pudo guardar en el PC)",
+                                : "🖨️ Ticket impreso (PDF en cola para el PC)",
                         Toast.LENGTH_LONG).show());
             } catch (Exception e) {
                 runOnUiThread(() -> new AlertDialog.Builder(this)
@@ -1309,22 +1311,116 @@ public final class MainActivity extends Activity {
         return digits;
     }
 
-    // Si el puente del PC esta activo, guarda el PDF en la carpeta del
-    // cliente en el Escritorio, tambien al enviar por WhatsApp o correo.
-    // Si no responde, no pasa nada: el envio sigue igual.
+    // Cola de PDF pendientes de guardar en el PC: si el puente no responde,
+    // el PDF queda guardado en el movil y se pasa solo cuando haya conexion
+    // (al abrir la app, cada minuto con la app abierta y al enviar/imprimir).
+    private final android.os.Handler colaHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable colaRunnable = new Runnable() {
+        @Override public void run() {
+            procesarColaPc();
+            colaHandler.postDelayed(this, 60000);
+        }
+    };
+
+    private void programarColaPc() {
+        colaHandler.removeCallbacks(colaRunnable);
+        colaHandler.postDelayed(colaRunnable, 3000);
+    }
+
+    private File carpetaCola() {
+        File dir = new File(getFilesDir(), "cola_pc");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
     private void guardarEnPcSiPuenteActivo(String fileName, Cliente cliente) {
+        encolarParaPc(fileName, cliente);
+        procesarColaPc();
+    }
+
+    private void encolarParaPc(String fileName, Cliente cliente) {
+        try {
+            File origen = new File(new File(getCacheDir(), "pdfs"), fileName);
+            if (!origen.exists()) return;
+            String nombreCliente = nombreCliente(cliente);
+            if (nombreCliente.isEmpty()) nombreCliente = "Cliente Mostrador";
+            String sello = String.valueOf(System.currentTimeMillis());
+            File destino = new File(carpetaCola(), sello + "__" + fileName);
+            try (InputStream in = new FileInputStream(origen);
+                 OutputStream out = new java.io.FileOutputStream(destino)) {
+                copy(in, out);
+            }
+            File meta = new File(carpetaCola(), sello + ".cliente");
+            try (OutputStream out = new java.io.FileOutputStream(meta)) {
+                out.write(nombreCliente.getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void procesarColaPc() {
         String ip = getSharedPreferences("facturador", MODE_PRIVATE)
                 .getString("ip_impresora", "");
         if (ip == null || ip.trim().isEmpty()) return;
         String ipFinal = ip.trim();
         Executors.newSingleThreadExecutor().execute(() -> {
-            boolean guardado = guardarPdfEnPc(ipFinal, fileName, cliente);
-            if (guardado) {
+            File[] archivos = carpetaCola().listFiles((dir, name) -> name.endsWith(".pdf"));
+            if (archivos == null || archivos.length == 0) return;
+            java.util.Arrays.sort(archivos);
+            int enviados = 0;
+            for (File archivo : archivos) {
+                String nombre = archivo.getName();
+                int sep = nombre.indexOf("__");
+                if (sep < 0) continue;
+                String sello = nombre.substring(0, sep);
+                String fileName = nombre.substring(sep + 2);
+                String clienteNombre = "Cliente Mostrador";
+                File meta = new File(carpetaCola(), sello + ".cliente");
+                try {
+                    if (meta.exists()) {
+                        clienteNombre = new String(java.nio.file.Files.readAllBytes(meta.toPath()),
+                                StandardCharsets.UTF_8).trim();
+                    }
+                } catch (Exception ignored) {
+                }
+                if (enviarPdfAlPc(ipFinal, archivo, fileName, clienteNombre)) {
+                    archivo.delete();
+                    meta.delete();
+                    enviados++;
+                } else {
+                    break; // Sin conexion: se reintenta luego.
+                }
+            }
+            if (enviados > 0) {
+                int total = enviados;
                 runOnUiThread(() -> Toast.makeText(this,
-                        "PDF guardado en el PC, en la carpeta del cliente",
+                        total == 1 ? "PDF guardado en el PC, en la carpeta del cliente"
+                                : total + " PDF guardados en el PC, en las carpetas de los clientes",
                         Toast.LENGTH_SHORT).show());
             }
         });
+    }
+
+    private boolean enviarPdfAlPc(String ip, File pdf, String fileName, String clienteNombre) {
+        try {
+            byte[] bytes = java.nio.file.Files.readAllBytes(pdf.toPath());
+            String nombre = java.net.URLEncoder.encode(fileName, "UTF-8") +
+                    "&cliente=" + java.net.URLEncoder.encode(clienteNombre, "UTF-8");
+            HttpURLConnection connection = (HttpURLConnection)
+                    new URL("http://" + ip + ":8765/guardar?nombre=" + nombre).openConnection();
+            connection.setConnectTimeout(4000);
+            connection.setReadTimeout(10000);
+            connection.setRequestMethod("POST");
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/pdf");
+            connection.setFixedLengthStreamingMode(bytes.length);
+            try (OutputStream out = connection.getOutputStream()) {
+                out.write(bytes);
+            }
+            return connection.getResponseCode() == 200;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void shareWhatsApp(Uri uri, Cliente cliente, String numDoc, double total, boolean factura, String fileName) {
