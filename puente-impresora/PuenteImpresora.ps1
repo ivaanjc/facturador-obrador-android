@@ -1,0 +1,184 @@
+# Puente de impresora de Obrador Belis
+# Se queda esperando en el ordenador y la app del movil le envia el ticket
+# por el Wi-Fi de la tienda. Lo imprime en la impresora de tickets USB.
+# No necesita instalar nada: usa lo que ya trae Windows.
+
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Drawing
+
+$carpeta = Split-Path -Parent $MyInvocation.MyCommand.Path
+$rutaConfig = Join-Path $carpeta "config.json"
+
+function Leer-Config {
+    if (Test-Path $rutaConfig) {
+        return Get-Content $rutaConfig -Raw | ConvertFrom-Json
+    }
+    return $null
+}
+
+function Guardar-Config($config) {
+    $config | ConvertTo-Json | Set-Content $rutaConfig -Encoding UTF8
+}
+
+function Elegir-Impresora {
+    $impresoras = @(Get-CimInstance Win32_Printer | Select-Object -ExpandProperty Name)
+    if ($impresoras.Count -eq 0) {
+        Write-Host "No se ha encontrado ninguna impresora en este ordenador." -ForegroundColor Red
+        Read-Host "Pulsa Intro para salir"
+        exit 1
+    }
+    Write-Host ""
+    Write-Host "Impresoras de este ordenador:"
+    for ($i = 0; $i -lt $impresoras.Count; $i++) {
+        Write-Host ("  {0}. {1}" -f ($i + 1), $impresoras[$i])
+    }
+    Write-Host ""
+    $eleccion = Read-Host "Escribe el numero de la impresora de tickets"
+    $indice = [int]$eleccion - 1
+    if ($indice -lt 0 -or $indice -ge $impresoras.Count) {
+        Write-Host "Numero no valido." -ForegroundColor Red
+        Read-Host "Pulsa Intro para salir"
+        exit 1
+    }
+    return $impresoras[$indice]
+}
+
+$config = Leer-Config
+if ($null -eq $config -or -not $config.impresora) {
+    $impresora = Elegir-Impresora
+    $config = [PSCustomObject]@{ impresora = $impresora; puerto = 8765 }
+    Guardar-Config $config
+    Write-Host ""
+    Write-Host "Impresora guardada: $impresora" -ForegroundColor Green
+}
+
+$puerto = 8765
+if ($config.puerto) { $puerto = [int]$config.puerto }
+
+function Imprimir-Imagen([byte[]]$bytes) {
+    $stream = New-Object System.IO.MemoryStream(, $bytes)
+    $imagen = [System.Drawing.Image]::FromStream($stream)
+    try {
+        $doc = New-Object System.Drawing.Printing.PrintDocument
+        $doc.PrinterSettings.PrinterName = $config.impresora
+        if (-not $doc.PrinterSettings.IsValid) {
+            throw "La impresora '$($config.impresora)' no esta disponible"
+        }
+        # Papel de 80 mm de ancho; el alto segun la imagen del ticket.
+        $anchoPapel = 315  # 80 mm en centesimas de pulgada
+        $altoPapel = [int]($anchoPapel * $imagen.Height / $imagen.Width)
+        if ($altoPapel -lt 100) { $altoPapel = 100 }
+        if ($altoPapel -gt 2000) { $altoPapel = 2000 }
+        $doc.DefaultPageSettings.PaperSize = New-Object System.Drawing.Printing.PaperSize("Ticket 80mm", $anchoPapel, $altoPapel)
+        $doc.DefaultPageSettings.Margins = New-Object System.Drawing.Printing.Margins(0, 0, 0, 0)
+        $doc.add_PrintPage({
+            param($sender, $e)
+            $e.Graphics.DrawImage($imagen, 0, 0, $e.PageBounds.Width, $e.PageBounds.Height)
+            $e.HasMorePages = $false
+        })
+        $doc.Print()
+        $doc.Dispose()
+    }
+    finally {
+        $imagen.Dispose()
+        $stream.Dispose()
+    }
+}
+
+# Direcciones IP de este ordenador, para escribir una en la app.
+$ips = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+    Where-Object { $_.IPAddress -notlike "169.254.*" -and $_.IPAddress -ne "127.0.0.1" } |
+    Select-Object -ExpandProperty IPAddress)
+
+Write-Host ""
+Write-Host "===============================================" -ForegroundColor Cyan
+Write-Host " Puente de impresora de Obrador Belis en marcha" -ForegroundColor Cyan
+Write-Host "===============================================" -ForegroundColor Cyan
+Write-Host " Impresora: $($config.impresora)"
+Write-Host " Puerto:    $puerto"
+if ($ips.Count -gt 0) {
+    Write-Host " En la app escribe esta IP del ordenador:"
+    foreach ($ip in $ips) { Write-Host "    $ip" -ForegroundColor Green }
+}
+Write-Host ""
+Write-Host " Deja esta ventana abierta (puedes minimizarla)."
+Write-Host " Para cambiar de impresora, borra config.json y vuelve a abrirlo."
+Write-Host ""
+
+$listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Any, $puerto)
+try {
+    $listener.Start()
+}
+catch {
+    Write-Host "No se ha podido abrir el puerto $puerto. Puede que ya haya otro puente en marcha." -ForegroundColor Red
+    Read-Host "Pulsa Intro para salir"
+    exit 1
+}
+
+while ($true) {
+    $cliente = $listener.AcceptTcpClient()
+    try {
+        $stream = $cliente.GetStream()
+        $stream.ReadTimeout = 10000
+        # Leer la cabecera HTTP hasta la linea en blanco.
+        $cabecera = New-Object System.Text.StringBuilder
+        $buffer = New-Object byte[] 1
+        $ultimos = ""
+        while ($true) {
+            $leidos = $stream.Read($buffer, 0, 1)
+            if ($leidos -eq 0) { break }
+            $caracter = [char]$buffer[0]
+            [void]$cabecera.Append($caracter)
+            $ultimos += $caracter
+            if ($ultimos.Length -gt 4) { $ultimos = $ultimos.Substring($ultimos.Length - 4) }
+            if ($ultimos -eq "`r`n`r`n") { break }
+            if ($cabecera.Length -gt 16384) { break }
+        }
+        $textoCabecera = $cabecera.ToString()
+        $primeraLinea = ($textoCabecera -split "`r`n")[0]
+
+        $respuesta = ""
+        if ($primeraLinea -match "^GET /ping") {
+            $respuesta = "HTTP/1.1 200 OK`r`nContent-Type: text/plain`r`nContent-Length: 2`r`nConnection: close`r`n`r`nOK"
+        }
+        elseif ($primeraLinea -match "^POST /imprimir") {
+            $longitud = 0
+            if ($textoCabecera -match "(?im)^Content-Length:\s*(\d+)") {
+                $longitud = [int]$Matches[1]
+            }
+            if ($longitud -le 0 -or $longitud -gt 10485760) {
+                throw "Tamano de ticket no valido"
+            }
+            $bytes = New-Object byte[] $longitud
+            $recibidos = 0
+            while ($recibidos -lt $longitud) {
+                $leidos = $stream.Read($bytes, $recibidos, $longitud - $recibidos)
+                if ($leidos -eq 0) { break }
+                $recibidos += $leidos
+            }
+            Imprimir-Imagen $bytes
+            $hora = Get-Date -Format "HH:mm:ss"
+            Write-Host "[$hora] Ticket impreso ($recibidos bytes)" -ForegroundColor Green
+            $respuesta = "HTTP/1.1 200 OK`r`nContent-Type: text/plain`r`nContent-Length: 2`r`nConnection: close`r`n`r`nOK"
+        }
+        else {
+            $respuesta = "HTTP/1.1 404 Not Found`r`nContent-Length: 0`r`nConnection: close`r`n`r`n"
+        }
+        $bytesRespuesta = [System.Text.Encoding]::ASCII.GetBytes($respuesta)
+        $stream.Write($bytesRespuesta, 0, $bytesRespuesta.Length)
+        $stream.Flush()
+    }
+    catch {
+        $hora = Get-Date -Format "HH:mm:ss"
+        Write-Host "[$hora] Error: $($_.Exception.Message)" -ForegroundColor Red
+        try {
+            $errorHttp = "HTTP/1.1 500 Error`r`nContent-Length: 0`r`nConnection: close`r`n`r`n"
+            $bytesError = [System.Text.Encoding]::ASCII.GetBytes($errorHttp)
+            $stream.Write($bytesError, 0, $bytesError.Length)
+            $stream.Flush()
+        } catch { }
+    }
+    finally {
+        $cliente.Close()
+    }
+}

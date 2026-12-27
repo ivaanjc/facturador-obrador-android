@@ -1,0 +1,38 @@
+PUENTE DE IMPRESORA - OBRADOR BELIS
+==================================
+
+Para imprimir los tickets desde la app del movil en la impresora USB
+que esta conectada a este ordenador.
+
+INSTALACION (una sola vez)
+--------------------------
+1. Copia esta carpeta en el ordenador de la tienda, por ejemplo en
+   el Escritorio. No la borres despues.
+2. Haz doble clic en "Abrir puente de impresora.bat".
+3. La primera vez te pedira elegir la impresora de tickets de una
+   lista: escribe su numero y pulsa Intro.
+4. Si Windows pregunta por el cortafuegos, pulsa "Permitir acceso".
+5. La ventana mostrara la IP del ordenador (algo como 192.168.1.50).
+   Esa IP es la que hay que escribir en la app la primera vez que
+   se pulse "Imprimir ticket".
+6. Opcional pero recomendado: haz doble clic en
+   "Instalar inicio automatico.bat" para que el puente se abra solo
+   cada vez que se encienda el ordenador.
+
+USO DIARIO
+----------
+- El ordenador tiene que estar encendido y con la ventana del puente
+  abierta (puede estar minimizada).
+- El movil y el ordenador tienen que estar en el mismo Wi-Fi.
+- En la app, al generar el documento, pulsa "Imprimir ticket".
+
+SI ALGO FALLA
+-------------
+- "No se pudo conectar": comprueba que el puente esta abierto, que
+  la IP escrita en la app es la que muestra la ventana del puente y
+  que el movil esta en el Wi-Fi de la tienda.
+- La IP del ordenador puede cambiar si el router se reinicia. Si
+  pasa, mira la IP nueva en la ventana del puente y corrigela en
+  la app (al fallar la impresion, la app ofrece cambiarla).
+- Para cambiar de impresora: cierra el puente, borra config.json
+  de esta carpeta y vuelve a abrirlo.

@@ -55,7 +55,7 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.2.2";
+    private static final String VERSION_ACTUAL = "1.3.0";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String URL_VERSION_REMOTA =
             "https://raw.githubusercontent.com/ivaanjc/facturador-obrador/main/version.json";
@@ -1004,7 +1004,7 @@ public final class MainActivity extends Activity {
                     }
                     limpiarItems();
                     updateModeButtons();
-                    showPdfSuccess(nombreSalida, uri, uriA4, clienteObj, numDoc, totalFinal, factura);
+                    showPdfSuccess(nombreSalida, uri, uriA4, clienteObj, numDoc, totalFinal, factura, emisor, itemsCopy);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -1066,7 +1066,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showPdfSuccess(String fileName, Uri uri, Uri uriA4, Cliente cliente, String numDoc,
-                                double total, boolean factura) {
+                                double total, boolean factura, String emisor, List<Item> items) {
         LinearLayout content = ui.column();
         AlertDialog[] holder = new AlertDialog[1];
         TextView icon = ui.text("✅", 42, ui.green, false);
@@ -1086,12 +1086,19 @@ public final class MainActivity extends Activity {
         detail.setPadding(0, ui.dp(8), 0, ui.dp(14));
         content.addView(detail, ui.matchWrap());
 
+        Button imprimir = ui.gradientButton("🖨️  Imprimir ticket", ui.orange, Color.rgb(198, 92, 28));
+        imprimir.setOnClickListener(v -> {
+            holder[0].dismiss();
+            pedirIpEImprimir(factura, numDoc, emisor, cliente, items);
+        });
+        content.addView(imprimir, ui.matchWrap());
+
         Button whatsapp = ui.gradientButton("💬  Enviar por WhatsApp", Color.rgb(37, 211, 102), Color.rgb(18, 140, 126));
         whatsapp.setOnClickListener(v -> {
             holder[0].dismiss();
             shareWhatsApp(uriA4, cliente, numDoc, total, factura);
         });
-        content.addView(whatsapp, ui.matchWrap());
+        ui.addWithTopMargin(content, whatsapp, 8);
 
         Button correo = ui.gradientButton("✉️  Enviar por correo", ui.teal, ui.tealDark);
         correo.setOnClickListener(v -> {
@@ -1122,6 +1129,82 @@ public final class MainActivity extends Activity {
         ui.addWithTopMargin(content, close, 8);
 
         holder[0] = showCustomDialog(content);
+    }
+
+    private void pedirIpEImprimir(boolean factura, String numDoc, String emisor,
+                                  Cliente cliente, List<Item> items) {
+        SharedPreferences prefs = getSharedPreferences("facturador", MODE_PRIVATE);
+        String ipGuardada = prefs.getString("ip_impresora", "");
+        if (ipGuardada == null || ipGuardada.trim().isEmpty()) {
+            mostrarDialogoIp(factura, numDoc, emisor, cliente, items, "");
+        } else {
+            imprimirTicket(ipGuardada.trim(), factura, numDoc, emisor, cliente, items);
+        }
+    }
+
+    private void mostrarDialogoIp(boolean factura, String numDoc, String emisor,
+                                  Cliente cliente, List<Item> items, String ipActual) {
+        LinearLayout content = ui.column();
+        TextView info = ui.text("Escribe la IP del ordenador que muestra la ventana del puente de impresora " +
+                "(algo como 192.168.1.50). El móvil y el ordenador tienen que estar en el mismo Wi-Fi.",
+                14, ui.muted, false);
+        content.addView(info, ui.matchWrap());
+        EditText campoIp = ui.input("192.168.1.50", InputType.TYPE_CLASS_TEXT);
+        campoIp.setText(ipActual);
+        ui.addWithTopMargin(content, campoIp, 12);
+        AlertDialog[] holder = new AlertDialog[1];
+        Button guardar = ui.gradientButton("Guardar e imprimir", ui.teal, ui.tealDark);
+        guardar.setOnClickListener(v -> {
+            String ip = campoIp.getText().toString().trim();
+            if (ip.isEmpty()) {
+                Toast.makeText(this, "Escribe la IP del ordenador", Toast.LENGTH_LONG).show();
+                return;
+            }
+            getSharedPreferences("facturador", MODE_PRIVATE)
+                    .edit().putString("ip_impresora", ip).apply();
+            holder[0].dismiss();
+            imprimirTicket(ip, factura, numDoc, emisor, cliente, items);
+        });
+        ui.addWithTopMargin(content, guardar, 14);
+        Button cancelar = ui.button("Cancelar", ui.surfaceSoft, ui.ink);
+        cancelar.setOnClickListener(v -> holder[0].dismiss());
+        ui.addWithTopMargin(content, cancelar, 8);
+        holder[0] = showCustomDialog(content);
+    }
+
+    private void imprimirTicket(String ip, boolean factura, String numDoc, String emisor,
+                                Cliente cliente, List<Item> items) {
+        Toast.makeText(this, "Enviando ticket a la impresora…", Toast.LENGTH_SHORT).show();
+        Executors.newSingleThreadExecutor().execute(() -> {
+            try {
+                android.graphics.Bitmap logo = BitmapFactory.decodeResource(getResources(), R.drawable.logo);
+                byte[] png = new TicketImage().renderPng(factura, numDoc, emisor, cliente, items, logo);
+                HttpURLConnection connection = (HttpURLConnection)
+                        new URL("http://" + ip + ":8765/imprimir").openConnection();
+                connection.setConnectTimeout(6000);
+                connection.setReadTimeout(15000);
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "image/png");
+                connection.setFixedLengthStreamingMode(png.length);
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(png);
+                }
+                int codigo = connection.getResponseCode();
+                if (codigo != 200) throw new IllegalStateException("El puente respondió " + codigo);
+                runOnUiThread(() -> Toast.makeText(this, "🖨️ Ticket impreso", Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                runOnUiThread(() -> new AlertDialog.Builder(this)
+                        .setTitle("No se pudo imprimir")
+                        .setMessage("No se ha podido conectar con el ordenador (" + ip + ").\n\n" +
+                                "Comprueba que el ordenador está encendido, que la ventana del puente " +
+                                "de impresora está abierta y que el móvil está en el Wi-Fi de la tienda.")
+                        .setNegativeButton("Cerrar", null)
+                        .setPositiveButton("Cambiar IP", (d, w) ->
+                                mostrarDialogoIp(factura, numDoc, emisor, cliente, items, ip))
+                        .show());
+            }
+        });
     }
 
     private void openPdf(Uri uri) {
