@@ -55,7 +55,7 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.2.1";
+    private static final String VERSION_ACTUAL = "1.2.2";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String URL_VERSION_REMOTA =
             "https://raw.githubusercontent.com/ivaanjc/facturador-obrador/main/version.json";
@@ -426,8 +426,19 @@ public final class MainActivity extends Activity {
         combo.setBackground(ui.inputBackground());
         combo.setPadding(ui.dp(13), ui.dp(11), ui.dp(13), ui.dp(11));
         combo.setMinHeight(ui.dp(54));
-        combo.setOnClickListener(v -> combo.showDropDown());
+        // Al tocar el campo se despliegan TODOS los clientes/productos,
+        // sin filtrar por el texto que haya escrito (p. ej. "Cliente Mostrador").
+        // El botón de la derecha (engranaje) es solo para añadir o modificar.
+        combo.setOnClickListener(v -> mostrarTodos(combo));
+        combo.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus) mostrarTodos(combo);
+        });
         return combo;
+    }
+
+    private void mostrarTodos(AutoCompleteTextView combo) {
+        if (combo.getAdapter() == null) return;
+        ((ArrayAdapter<?>) combo.getAdapter()).getFilter().filter("", count -> combo.showDropDown());
     }
 
     private Button gearButton() {
