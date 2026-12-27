@@ -55,7 +55,7 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.0.1";
+    private static final String VERSION_ACTUAL = "1.0.2";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String EMISOR_DEFECTO =
             "Obrador Belis (Belen Contrera Tubio)\n" +
@@ -1255,12 +1255,45 @@ public final class MainActivity extends Activity {
         startActivity(Intent.createChooser(intent, "Compartir PDF"));
     }
 
-    private String mensajeDocumento(Cliente cliente, String numDoc, double total, boolean factura) {
-        String saludo = cliente == null || cliente.nombre.trim().isEmpty() ? "Hola" :
-                "Hola " + cliente.nombre.trim();
-        String tipo = factura ? "factura" : "ticket";
-        return saludo + ", te envío tu " + tipo + " " + numDoc + " de Obrador Belis por un total de " +
-                money(total) + ". Muchas gracias por tu visita.";
+    private String nombreCliente(Cliente cliente) {
+        return cliente == null || cliente.nombre.trim().isEmpty() ? "" : cliente.nombre.trim();
+    }
+
+    // WhatsApp: mensaje breve, con nombre, numero e importe en negrita (*...*).
+    private String mensajeWhatsApp(Cliente cliente, String numDoc, double total, boolean factura) {
+        String nombre = nombreCliente(cliente);
+        String saludo = nombre.isEmpty() ? "Buenos días." : "Buenos días, *" + nombre + "*.";
+        String tipo = factura ? "la factura n.º *" + numDoc + "*" : "el ticket *" + numDoc + "*";
+        return saludo + " Le enviamos " + tipo + " de Obrador Belis por un total de *" +
+                money(total) + "*. Muchas gracias por su confianza.";
+    }
+
+    // Correo: mensaje formal en texto plano.
+    private String mensajeCorreo(Cliente cliente, String numDoc, double total, boolean factura) {
+        String nombre = nombreCliente(cliente);
+        String saludo = nombre.isEmpty() ? "Estimado/a cliente:" : "Estimado/a " + nombre + ":";
+        String tipo = factura ? "la factura n.º " + numDoc : "el ticket " + numDoc;
+        return saludo + "\n\n" +
+                "Le adjuntamos " + tipo + " de Obrador Belis, por un importe total de " +
+                money(total) + ".\n\n" +
+                "Quedamos a su disposición para cualquier consulta.\n\n" +
+                "Muchas gracias por su confianza.\n\n" +
+                "Un cordial saludo,\nObrador Belis";
+    }
+
+    // Correo: mismo mensaje en HTML, con nombre, numero e importe en negrita.
+    private String mensajeCorreoHtml(Cliente cliente, String numDoc, double total, boolean factura) {
+        String nombre = nombreCliente(cliente);
+        String saludo = nombre.isEmpty() ? "Estimado/a cliente:"
+                : "Estimado/a <b>" + android.text.TextUtils.htmlEncode(nombre) + "</b>:";
+        String tipo = factura ? "la factura n.º <b>" + numDoc + "</b>"
+                : "el ticket <b>" + numDoc + "</b>";
+        return saludo + "<br><br>" +
+                "Le adjuntamos " + tipo + " de Obrador Belis, por un importe total de <b>" +
+                money(total) + "</b>.<br><br>" +
+                "Quedamos a su disposición para cualquier consulta.<br><br>" +
+                "Muchas gracias por su confianza.<br><br>" +
+                "Un cordial saludo,<br>Obrador Belis";
     }
 
     private String normalizePhone(String phone) {
@@ -1277,7 +1310,7 @@ public final class MainActivity extends Activity {
         Intent intent = new Intent(Intent.ACTION_SEND);
         intent.setType("application/pdf");
         intent.putExtra(Intent.EXTRA_STREAM, uri);
-        intent.putExtra(Intent.EXTRA_TEXT, mensajeDocumento(cliente, numDoc, total, factura));
+        intent.putExtra(Intent.EXTRA_TEXT, mensajeWhatsApp(cliente, numDoc, total, factura));
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         String phone = normalizePhone(cliente == null ? "" : cliente.telefono);
         if (!phone.isEmpty()) intent.putExtra("jid", phone + "@s.whatsapp.net");
@@ -1302,7 +1335,8 @@ public final class MainActivity extends Activity {
         if (!email.isEmpty()) intent.putExtra(Intent.EXTRA_EMAIL, new String[]{email});
         intent.putExtra(Intent.EXTRA_SUBJECT,
                 (factura ? "Factura " : "Ticket ") + numDoc + " - Obrador Belis");
-        intent.putExtra(Intent.EXTRA_TEXT, mensajeDocumento(cliente, numDoc, total, factura));
+        intent.putExtra(Intent.EXTRA_TEXT, mensajeCorreo(cliente, numDoc, total, factura));
+        intent.putExtra(Intent.EXTRA_HTML_TEXT, mensajeCorreoHtml(cliente, numDoc, total, factura));
         intent.putExtra(Intent.EXTRA_STREAM, uri);
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(Intent.createChooser(intent, "Enviar por correo"));
