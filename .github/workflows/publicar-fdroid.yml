@@ -83,7 +83,7 @@ jobs:
           # la versión a mano, F-Droid verá cada publicación como actualización.
           export VERSION_CODE=$((200000 + GITHUB_RUN_NUMBER))
           echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
-          ./build-apk.sh
+          bash build-apk.sh
 
       - name: Generar el índice F-Droid
         run: |
