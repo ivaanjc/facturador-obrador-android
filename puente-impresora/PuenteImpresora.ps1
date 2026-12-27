@@ -115,7 +115,7 @@ elseif ($ips.Count -gt 0) {
 }
 Write-Host ""
 Write-Host " Deja esta ventana abierta (puedes minimizarla)."
-Write-Host " Los PDF se guardan en Escritorio\Facturas guardadas\<cliente>."
+Write-Host " Los PDF se guardan en Escritorio\<cliente>."
 Write-Host " Para cambiar de impresora, borra config.json y vuelve a abrirlo."
 Write-Host ""
 
@@ -209,9 +209,11 @@ while ($true) {
                 $clienteNombre = $clienteNombre.Replace([string]$c, "_")
             }
             $escritorio = [Environment]::GetFolderPath("Desktop")
-            $carpeta = Join-Path $escritorio "Facturas guardadas"
+            # Carpeta de cada cliente directamente en el Escritorio.
             if ($clienteNombre -ne "") {
-                $carpeta = Join-Path $carpeta $clienteNombre
+                $carpeta = Join-Path $escritorio $clienteNombre
+            } else {
+                $carpeta = Join-Path $escritorio "Facturas guardadas"
             }
             if (-not (Test-Path $carpeta)) {
                 New-Item -ItemType Directory -Path $carpeta | Out-Null
