@@ -55,7 +55,7 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.2.0";
+    private static final String VERSION_ACTUAL = "1.2.1";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String URL_VERSION_REMOTA =
             "https://raw.githubusercontent.com/ivaanjc/facturador-obrador/main/version.json";
@@ -92,6 +92,8 @@ public final class MainActivity extends Activity {
     private TextView lblTotal;
     private Button btnGenerar;
     private View dataCard;
+    private View headerView;
+    private View bottomBarView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -177,7 +179,8 @@ public final class MainActivity extends Activity {
 
         LinearLayout root = ui.column();
         root.setBackgroundColor(ui.bg);
-        root.addView(buildHeader(), ui.matchWrap());
+        headerView = buildHeader();
+        root.addView(headerView, ui.matchWrap());
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -199,8 +202,18 @@ public final class MainActivity extends Activity {
         content.addView(buildItemsCard());
         content.addView(buildTotalsCard());
 
-        root.addView(buildBottomBar(), ui.matchWrap());
+        bottomBarView = buildBottomBar();
+        root.addView(bottomBarView, ui.matchWrap());
         setContentView(root);
+        // Dejar sitio a la barra de estado y a la de navegación para que
+        // ni el logo ni los botones queden debajo de ellas.
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            headerView.setPadding(ui.dp(20), ui.dp(16) + insets.getSystemWindowInsetTop(),
+                    ui.dp(16), ui.dp(18));
+            bottomBarView.setPadding(ui.dp(14), ui.dp(10), ui.dp(14),
+                    ui.dp(12) + insets.getSystemWindowInsetBottom());
+            return insets;
+        });
     }
 
     private View buildHeader() {
@@ -215,7 +228,7 @@ public final class MainActivity extends Activity {
         logo.setBackground(ui.rounded(Color.WHITE, 16));
         logo.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
         logo.setContentDescription("Logo de Obrador Belis");
-        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(ui.dp(76), ui.dp(84));
+        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(ui.dp(68), ui.dp(76));
         logoParams.rightMargin = ui.dp(14);
         top.addView(logo, logoParams);
         LinearLayout titles = ui.column();
