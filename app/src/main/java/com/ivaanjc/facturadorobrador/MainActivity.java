@@ -55,7 +55,7 @@ import java.util.Locale;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.0.8";
+    private static final String VERSION_ACTUAL = "1.0.9";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String EMISOR_DEFECTO =
             "Obrador Belis (Belen Contrera Tubio)\n" +
@@ -1081,9 +1081,16 @@ public final class MainActivity extends Activity {
         Button imprimir = ui.gradientButton("🖨️  Imprimir ticket", ui.orange, Color.rgb(198, 92, 28));
         imprimir.setOnClickListener(v -> {
             holder[0].dismiss();
-            pedirIpEImprimir(factura, numDoc, emisor, cliente, items, fileName);
+            pedirIpEImprimir(factura, numDoc, emisor, cliente, items, fileName, 1);
         });
         content.addView(imprimir, ui.matchWrap());
+
+        Button imprimirDos = ui.gradientButton("🖨️  Imprimir 2 copias", Color.rgb(198, 92, 28), Color.rgb(160, 66, 16));
+        imprimirDos.setOnClickListener(v -> {
+            holder[0].dismiss();
+            pedirIpEImprimir(factura, numDoc, emisor, cliente, items, fileName, 2);
+        });
+        ui.addWithTopMargin(content, imprimirDos, 8);
 
         Button whatsapp = ui.gradientButton("💬  Enviar por WhatsApp", Color.rgb(37, 211, 102), Color.rgb(18, 140, 126));
         whatsapp.setOnClickListener(v -> {
@@ -1124,18 +1131,19 @@ public final class MainActivity extends Activity {
     }
 
     private void pedirIpEImprimir(boolean factura, String numDoc, String emisor,
-                                  Cliente cliente, List<Item> items, String fileName) {
+                                  Cliente cliente, List<Item> items, String fileName, int copias) {
         SharedPreferences prefs = getSharedPreferences("facturador", MODE_PRIVATE);
         String ipGuardada = prefs.getString("ip_impresora", "");
         if (ipGuardada == null || ipGuardada.trim().isEmpty()) {
-            mostrarDialogoIp(factura, numDoc, emisor, cliente, items, fileName, "");
+            mostrarDialogoIp(factura, numDoc, emisor, cliente, items, fileName, "", copias);
         } else {
-            imprimirTicket(ipGuardada.trim(), factura, numDoc, emisor, cliente, items, fileName);
+            imprimirTicket(ipGuardada.trim(), factura, numDoc, emisor, cliente, items, fileName, copias);
         }
     }
 
     private void mostrarDialogoIp(boolean factura, String numDoc, String emisor,
-                                  Cliente cliente, List<Item> items, String fileName, String ipActual) {
+                                  Cliente cliente, List<Item> items, String fileName, String ipActual,
+                                  int copias) {
         LinearLayout content = ui.column();
         TextView info = ui.text("Escribe la IP del ordenador que muestra la ventana del puente de impresora " +
                 "(la de Tailscale, que empieza por 100., o la local si estás en el Wi-Fi de la tienda).",
@@ -1155,7 +1163,7 @@ public final class MainActivity extends Activity {
             getSharedPreferences("facturador", MODE_PRIVATE)
                     .edit().putString("ip_impresora", ip).apply();
             holder[0].dismiss();
-            imprimirTicket(ip, factura, numDoc, emisor, cliente, items, fileName);
+            imprimirTicket(ip, factura, numDoc, emisor, cliente, items, fileName, copias);
         });
         ui.addWithTopMargin(content, guardar, 14);
         Button cancelar = ui.button("Cancelar", ui.surfaceSoft, ui.ink);
@@ -1165,32 +1173,36 @@ public final class MainActivity extends Activity {
     }
 
     private void imprimirTicket(String ip, boolean factura, String numDoc, String emisor,
-                                Cliente cliente, List<Item> items, String fileName) {
-        Toast.makeText(this, "Enviando ticket a la impresora…", Toast.LENGTH_SHORT).show();
+                                Cliente cliente, List<Item> items, String fileName, int copias) {
+        Toast.makeText(this, copias == 2 ? "Enviando 2 copias a la impresora…"
+                : "Enviando ticket a la impresora…", Toast.LENGTH_SHORT).show();
         Executors.newSingleThreadExecutor().execute(() -> {
             try {
                 android.graphics.Bitmap logo = BitmapFactory.decodeResource(getResources(), R.drawable.logo);
                 byte[] png = new TicketImage().renderPng(factura, numDoc, emisor, cliente, items, logo);
-                HttpURLConnection connection = (HttpURLConnection)
-                        new URL("http://" + ip + ":8765/imprimir").openConnection();
-                connection.setConnectTimeout(6000);
-                connection.setReadTimeout(15000);
-                connection.setRequestMethod("POST");
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "image/png");
-                connection.setFixedLengthStreamingMode(png.length);
-                try (OutputStream out = connection.getOutputStream()) {
-                    out.write(png);
+                for (int copia = 0; copia < copias; copia++) {
+                    HttpURLConnection connection = (HttpURLConnection)
+                            new URL("http://" + ip + ":8765/imprimir").openConnection();
+                    connection.setConnectTimeout(6000);
+                    connection.setReadTimeout(15000);
+                    connection.setRequestMethod("POST");
+                    connection.setDoOutput(true);
+                    connection.setRequestProperty("Content-Type", "image/png");
+                    connection.setFixedLengthStreamingMode(png.length);
+                    try (OutputStream out = connection.getOutputStream()) {
+                        out.write(png);
+                    }
+                    int codigo = connection.getResponseCode();
+                    if (codigo != 200) throw new IllegalStateException("El puente respondió " + codigo);
                 }
-                int codigo = connection.getResponseCode();
-                if (codigo != 200) throw new IllegalStateException("El puente respondió " + codigo);
                 // Ademas de imprimir, guardar el PDF en el ordenador,
                 // en Escritorio\Facturas guardadas, como hacia la app del PC.
                 boolean guardado = guardarPdfEnPc(ip, fileName, cliente);
                 if (!guardado) encolarParaPc(fileName, cliente);
+                String impreso = copias == 2 ? "🖨️ 2 copias impresas" : "🖨️ Ticket impreso";
                 runOnUiThread(() -> Toast.makeText(this,
-                        guardado ? "🖨️ Ticket impreso y PDF guardado en el PC"
-                                : "🖨️ Ticket impreso (PDF en cola para el PC)",
+                        guardado ? impreso + " y PDF guardado en el PC"
+                                : impreso + " (PDF en cola para el PC)",
                         Toast.LENGTH_LONG).show());
             } catch (Exception e) {
                 runOnUiThread(() -> new AlertDialog.Builder(this)
@@ -1200,7 +1212,7 @@ public final class MainActivity extends Activity {
                                 "de impresora está abierta y que el móvil está en el Wi-Fi de la tienda.")
                         .setNegativeButton("Cerrar", null)
                         .setPositiveButton("Cambiar IP", (d, w) ->
-                                mostrarDialogoIp(factura, numDoc, emisor, cliente, items, fileName, ip))
+                                mostrarDialogoIp(factura, numDoc, emisor, cliente, items, fileName, ip, copias))
                         .show());
             }
         });
