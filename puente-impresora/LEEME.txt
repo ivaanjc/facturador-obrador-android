@@ -2,7 +2,9 @@ PUENTE DE IMPRESORA - OBRADOR BELIS
 ==================================
 
 Para imprimir los tickets desde la app del movil en la impresora USB
-que esta conectada a este ordenador.
+que esta conectada a este ordenador. Tambien sirve para que el numero
+de factura este sincronizado: el movil es el que manda y el ordenador
+se pone al dia (ver "SINCRONIZACION DEL CONTADOR" mas abajo).
 
 INSTALACION (una sola vez)
 --------------------------
@@ -19,6 +21,47 @@ INSTALACION (una sola vez)
    "Instalar inicio automatico.bat" para que el puente se abra solo
    cada vez que se encienda el ordenador.
 
+SINCRONIZACION DEL CONTADOR DE FACTURAS
+---------------------------------------
+El numero de factura lo manda el movil. Cada vez que la app del movil
+contacta con este puente, le pasa su contador y el puente lo guarda en
+el config.json de la aplicacion de PC, para que el PC sepa por que
+numero va. Si desde el PC se emite una factura, el movil se pone al
+dia la siguiente vez que sincronice. El contador nunca va hacia atras,
+asi que no se repiten numeros. No hay que hacer nada a mano en el uso
+diario; solo hay que dejar bien indicado, una vez, cual es el
+config.json de la aplicacion de PC. Hay dos formas:
+
+Opcion A (la mas sencilla): poner el puente en la misma carpeta que
+la aplicacion de PC, es decir, junto a su config.json. Copia ahi
+"PuenteImpresora.ps1" y los dos archivos .bat y abre el puente desde
+esa carpeta. El puente usara ese config.json como contador y guardara
+su propia configuracion (la impresora) en un archivo aparte llamado
+puente-config.json, para no mezclarlos.
+
+Opcion B: dejar el puente donde esta e indicar la ruta completa al
+config.json de la aplicacion de PC en puente-config.json. Cierra el
+puente, abre puente-config.json con el Bloc de notas y dejalo asi
+(cambia la ruta por la de verdad; fijate en que las barras van dobles):
+
+    {
+        "impresora": "EPSON TM-T20",
+        "puerto": 8765,
+        "ruta_contador": "C:\\Facturador Obrador\\config.json"
+    }
+
+Guarda el archivo y vuelve a abrir el puente. Si puente-config.json
+aun no existe, abre el puente una vez para que lo cree al elegir la
+impresora, cierralo y entonces anade la linea de ruta_contador.
+
+Al abrirse, la ventana del puente muestra que archivo de contador esta
+usando y cual es la ultima factura guardada. Comprueba que esa ruta es
+la del config.json de la aplicacion de PC; si no lo es, el PC no se
+pondra al dia aunque el movil sincronice. Si el puente sigue en su
+carpeta antigua, la ventana avisa de que ese config.json es la
+configuracion vieja del puente y no sincroniza el contador hasta que
+hagas la opcion A o la B; imprimir y guardar PDF sigue funcionando.
+
 USO DIARIO
 ----------
 - El ordenador tiene que estar encendido y con la ventana del puente
@@ -28,6 +71,10 @@ USO DIARIO
   de Tailscale del ordenador, la que empieza por 100. y nunca cambia.
   Tailscale se descarga gratis de tailscale.com.
 - En la app, al generar el documento, pulsa "Imprimir ticket".
+- Los PDF se guardan en Escritorio\<cliente> con el nombre
+  Factura_<cliente>_<dia>_<mes>_<ano>.pdf (o Ticket_...). Si ese
+  cliente ya tiene uno con ese nombre, el nuevo se guarda con _2 al
+  final, luego _3, y asi sucesivamente, sin sobrescribir ninguno.
 
 SI ALGO FALLA
 -------------
@@ -38,5 +85,13 @@ SI ALGO FALLA
 - La IP del ordenador puede cambiar si el router se reinicia. Si
   pasa, mira la IP nueva en la ventana del puente y corrigela en
   la app (al fallar la impresion, la app ofrece cambiarla).
-- Para cambiar de impresora: cierra el puente, borra config.json
-  de esta carpeta y vuelve a abrirlo.
+- Para cambiar de impresora: cierra el puente, borra
+  puente-config.json de esta carpeta y vuelve a abrirlo. Ojo: si
+  habias puesto ruta_contador en ese archivo, tendras que volver a
+  anadirla despues. No borres config.json: ese es el contador de
+  facturas.
+- Si el contador no se sincroniza: mira en la ventana del puente la
+  ruta del contador que muestra al abrirse y comprueba que es el
+  config.json de la aplicacion de PC (ver las opciones A y B de
+  arriba). Cuando el movil sincroniza y el contador cambia, la
+  ventana lo apunta con la hora.

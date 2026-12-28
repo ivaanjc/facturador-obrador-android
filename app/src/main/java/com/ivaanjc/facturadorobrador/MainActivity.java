@@ -50,12 +50,14 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    private static final String VERSION_ACTUAL = "1.0.9";
+    private static final String VERSION_ACTUAL = "1.1.0";
     private static final int REQUEST_IMPORT_JSON = 7001;
     private static final String EMISOR_DEFECTO =
             "Obrador Belis (Belen Contrera Tubio)\n" +
@@ -71,6 +73,13 @@ public final class MainActivity extends Activity {
     private int ultimoNum;
     private int anioConfig;
     private boolean esFactura = true;
+    // Sincronización del contador con el PC: una sola a la vez. Los
+    // callbacks pendientes y las mutaciones del contador van siempre
+    // en el hilo principal.
+    private final java.util.concurrent.atomic.AtomicBoolean sincronizandoContador =
+            new java.util.concurrent.atomic.AtomicBoolean(false);
+    private final List<Runnable> callbacksContador = new ArrayList<>();
+    private boolean generandoDocumento = false;
 
     private TextView lblNumDoc;
     private Button btnModoFactura;
@@ -115,6 +124,7 @@ public final class MainActivity extends Activity {
             store.lastWarning = null;
         }
         programarColaPc();
+        sincronizarContadorConPc();
 
     }
 
@@ -930,7 +940,47 @@ public final class MainActivity extends Activity {
     }
 
     private void generarDocumento() {
+        if (generandoDocumento) return;
         if (itemsFactura.isEmpty()) {
+            showMessage("Atención", "Añade al menos un producto a la lista.");
+            return;
+        }
+        if (!esFactura) {
+            generarDocumentoReal();
+            return;
+        }
+        // Factura: antes de generar, intentar ponerse al día con el PC
+        // por si allí se emitió alguna factura. Es una espera corta y
+        // nunca bloquea: si el puente no responde, se genera igual con
+        // el contador del móvil, que es el maestro.
+        generandoDocumento = true;
+        btnGenerar.setEnabled(false);
+        btnGenerar.setText("Sincronizando…");
+        btnModoFactura.setEnabled(false);
+        btnModoTicket.setEnabled(false);
+        sincronizarContadorConPc(() -> {
+            if (itemsFactura.isEmpty()) {
+                generandoDocumento = false;
+                btnGenerar.setEnabled(true);
+                btnGenerar.setText("Generar PDF");
+                btnModoFactura.setEnabled(true);
+                btnModoTicket.setEnabled(true);
+                return;
+            }
+            generarDocumentoReal();
+        }, 2000, 2000);
+    }
+
+    private void generarDocumentoReal() {
+        generandoDocumento = true;
+        btnModoFactura.setEnabled(false);
+        btnModoTicket.setEnabled(false);
+        if (itemsFactura.isEmpty()) {
+            generandoDocumento = false;
+            btnGenerar.setEnabled(true);
+            btnGenerar.setText("Generar PDF");
+            btnModoFactura.setEnabled(true);
+            btnModoTicket.setEnabled(true);
             showMessage("Atención", "Añade al menos un producto a la lista.");
             return;
         }
@@ -957,14 +1007,21 @@ public final class MainActivity extends Activity {
         final String contadorStr = String.format(Locale.US, "%03d", contadorActual);
         final String nombreFormateado = formatClientForFile(nombreCliente);
         final String numDoc;
-        final String nombreSalida;
         if (factura) {
             numDoc = anioActual + "/" + contadorStr;
-            nombreSalida = "Factura_" + nombreFormateado + "_" + anioActual + "_" + contadorStr + ".pdf";
         } else {
             numDoc = new SimpleDateFormat("HHmmss", Locale.US).format(new Date());
-            nombreSalida = "Ticket_" + nombreFormateado + "_" + anioActual + "_" + numDoc + ".pdf";
         }
+        // Nombre del PDF igual que en el PC:
+        // Factura_<Cliente>_<dia>_<mes>_<año>.pdf (o Ticket_...), con
+        // _2, _3... si ese cliente ya tiene uno ese día. El número de
+        // factura dentro del documento no cambia.
+        Calendar hoy = Calendar.getInstance();
+        final String nombreBase = (factura ? "Factura_" : "Ticket_") + nombreFormateado
+                + String.format(Locale.US, "_%02d_%02d_%04d",
+                        hoy.get(Calendar.DAY_OF_MONTH),
+                        hoy.get(Calendar.MONTH) + 1,
+                        hoy.get(Calendar.YEAR));
         final List<Item> itemsCopy = new ArrayList<>(itemsFactura);
 
         btnGenerar.setEnabled(false);
@@ -973,6 +1030,9 @@ public final class MainActivity extends Activity {
             try {
                 File dir = new File(getCacheDir(), "pdfs");
                 if (!dir.exists()) dir.mkdirs();
+                // Primer nombre libre: si ya hay uno de ese cliente hoy,
+                // _2, luego _3, etc., sin sobrescribir ninguno.
+                final String nombreSalida = nombreLibrePdf(nombreBase);
                 android.graphics.Bitmap logo = BitmapFactory.decodeResource(getResources(), R.drawable.logo);
                 // Descarga: mismo tamaño de siempre (80 x 220 mm), con el logo.
                 File pdfFile = new File(dir, nombreSalida);
@@ -988,20 +1048,30 @@ public final class MainActivity extends Activity {
                 for (Item item : itemsCopy) totalDocumento += item.total();
                 final double totalFinal = totalDocumento;
                 runOnUiThread(() -> {
+                    generandoDocumento = false;
                     btnGenerar.setEnabled(true);
                     btnGenerar.setText("Generar PDF");
+                    btnModoFactura.setEnabled(true);
+                    btnModoTicket.setEnabled(true);
                     if (factura) {
-                        ultimoNum = contadorActual;
+                        // Nunca hacia atrás: si durante la generación una
+                        // sincronización adoptó un número mayor del PC,
+                        // se conserva ese.
+                        if (contadorActual > ultimoNum) ultimoNum = contadorActual;
                         store.saveConfig(ultimoNum, anioConfig);
                     }
                     limpiarItems();
                     updateModeButtons();
                     showPdfSuccess(nombreSalida, uri, uriA4, clienteObj, numDoc, totalFinal, factura, emisor, itemsCopy);
+                    if (factura) sincronizarContadorConPc();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
+                    generandoDocumento = false;
                     btnGenerar.setEnabled(true);
                     btnGenerar.setText("Generar PDF");
+                    btnModoFactura.setEnabled(true);
+                    btnModoTicket.setEnabled(true);
                     showMessage("Error", "No se pudo generar el PDF: " + e.getMessage());
                 });
             }
@@ -1019,6 +1089,66 @@ public final class MainActivity extends Activity {
         }
         String result = clean.toString().trim();
         return result.isEmpty() ? "Cliente" : result;
+    }
+
+    // Primer nombre libre para el PDF: <base>.pdf, y si ya existe uno
+    // de ese cliente ese día, <base>_2.pdf, <base>_3.pdf, etc.
+    private String nombreLibrePdf(String nombreBase) {
+        Set<String> existentes = nombresPdfExistentes();
+        String candidato = nombreBase + ".pdf";
+        int sufijo = 2;
+        while (existentes.contains(candidato)) {
+            candidato = nombreBase + "_" + sufijo + ".pdf";
+            sufijo++;
+        }
+        return candidato;
+    }
+
+    // Nombres de PDF que ya existen y no hay que pisar: los guardados
+    // en Descargas/Facturador Obrador, los generados en caché (un
+    // diálogo de imprimir/enviar anterior puede seguir usándolos) y
+    // los que esperan en la cola para el PC.
+    private Set<String> nombresPdfExistentes() {
+        Set<String> nombres = new HashSet<>();
+        File cache = new File(getCacheDir(), "pdfs");
+        File[] enCache = cache.listFiles();
+        if (enCache != null) {
+            for (File archivo : enCache) nombres.add(archivo.getName());
+        }
+        File[] enCola = carpetaCola().listFiles((dir, name) -> name.endsWith(".pdf"));
+        if (enCola != null) {
+            for (File archivo : enCola) {
+                String nombre = archivo.getName();
+                int sep = nombre.indexOf("__");
+                nombres.add(sep >= 0 ? nombre.substring(sep + 2) : nombre);
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try (Cursor cursor = getContentResolver().query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    new String[]{MediaStore.Downloads.DISPLAY_NAME},
+                    MediaStore.Downloads.RELATIVE_PATH + " LIKE ?",
+                    new String[]{Environment.DIRECTORY_DOWNLOADS + "/Facturador Obrador%"},
+                    null)) {
+                if (cursor != null) {
+                    while (cursor.moveToNext()) {
+                        String nombre = cursor.getString(0);
+                        if (nombre != null) nombres.add(nombre);
+                    }
+                }
+            } catch (Exception ignored) {
+                // Si MediaStore no responde, caché y cola ya protegen
+                // los nombres generados en esta instalación.
+            }
+        } else {
+            File downloads = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+            if (downloads == null) downloads = new File(getFilesDir(), "Descargas");
+            File[] guardados = downloads.listFiles();
+            if (guardados != null) {
+                for (File archivo : guardados) nombres.add(archivo.getName());
+            }
+        }
+        return nombres;
     }
 
     private void saveToDownloads(File pdfFile, String fileName) throws Exception {
@@ -1323,6 +1453,176 @@ public final class MainActivity extends Activity {
         return digits;
     }
 
+    // --- Sincronización del contador de facturas con el PC ---
+    // El móvil es el maestro: factura con su contador aunque el PC no
+    // responda. Cuando el puente responde, primero se lee su contador y
+    // se fusiona sin ir nunca hacia atrás (año mayor gana; mismo año,
+    // el máximo), por si en el PC se emitió alguna factura, y después
+    // se le envía el contador resultante para que el PC se ponga al día.
+
+    private void sincronizarContadorConPc() {
+        sincronizarContadorConPc(null, 3000, 3000);
+    }
+
+    // Debe llamarse desde el hilo principal. alTerminar (si no es null)
+    // se ejecuta siempre en el hilo principal, funcione o no la
+    // sincronización; si ya hay una en marcha, espera a que acabe.
+    private void sincronizarContadorConPc(Runnable alTerminar, int timeoutConexion, int timeoutLectura) {
+        String ip = getSharedPreferences("facturador", MODE_PRIVATE)
+                .getString("ip_impresora", "");
+        if (ip == null || ip.trim().isEmpty()) {
+            if (alTerminar != null) alTerminar.run();
+            return;
+        }
+        if (!sincronizandoContador.compareAndSet(false, true)) {
+            if (alTerminar != null) callbacksContador.add(alTerminar);
+            return;
+        }
+        if (alTerminar != null) callbacksContador.add(alTerminar);
+        String ipFinal = ip.trim();
+        boolean[] avisoMostrado = {false};
+        Executors.newSingleThreadExecutor().execute(() -> {
+            int[] contadorPc;
+            try {
+                contadorPc = pedirContadorPc(ipFinal, timeoutConexion, timeoutLectura);
+            } catch (Exception e) {
+                runOnUiThread(this::finalizarSincronizacionContador);
+                return;
+            }
+            runOnUiThread(() -> {
+                if (fusionarContadorPc(contadorPc[1], contadorPc[0])) {
+                    avisoMostrado[0] = true;
+                    avisarContadorAdoptado();
+                }
+                int anioEnviar = anioConfig;
+                int ultimoEnviar = ultimoNum;
+                Executors.newSingleThreadExecutor().execute(() -> {
+                    int[] guardado = null;
+                    try {
+                        guardado = enviarContadorPc(ipFinal, anioEnviar, ultimoEnviar,
+                                timeoutConexion, timeoutLectura);
+                    } catch (Exception ignored) {
+                        // Sin conexión: el PC se pondrá al día en la
+                        // siguiente sincronización.
+                    }
+                    int[] guardadoFinal = guardado;
+                    runOnUiThread(() -> {
+                        // Si el PC emitió algo entre la lectura y el
+                        // envío, su respuesta puede ir por delante.
+                        if (guardadoFinal != null
+                                && fusionarContadorPc(guardadoFinal[1], guardadoFinal[0])
+                                && !avisoMostrado[0]) {
+                            avisarContadorAdoptado();
+                        }
+                        finalizarSincronizacionContador();
+                    });
+                });
+            });
+        });
+    }
+
+    // Hilo principal: libera la guarda y ejecuta los callbacks en espera.
+    private void finalizarSincronizacionContador() {
+        sincronizandoContador.set(false);
+        List<Runnable> pendientes = new ArrayList<>(callbacksContador);
+        callbacksContador.clear();
+        for (Runnable pendiente : pendientes) pendiente.run();
+    }
+
+    // Hilo principal. Devuelve true si el móvil ha adoptado el contador
+    // del PC por ir por delante. Nunca se va hacia atrás.
+    private boolean fusionarContadorPc(int anioPc, int ultimoPc) {
+        boolean adoptado = false;
+        if (anioPc > anioConfig) {
+            anioConfig = anioPc;
+            ultimoNum = ultimoPc;
+            adoptado = true;
+        } else if (anioPc == anioConfig && ultimoPc > ultimoNum) {
+            ultimoNum = ultimoPc;
+            adoptado = true;
+        }
+        if (adoptado) {
+            store.saveConfig(ultimoNum, anioConfig);
+            updateModeButtons();
+        }
+        return adoptado;
+    }
+
+    private void avisarContadorAdoptado() {
+        if (isFinishing()) return;
+        Toast.makeText(this, "Contador actualizado desde el PC. Próxima factura: "
+                + getNumFactura(), Toast.LENGTH_LONG).show();
+    }
+
+    // Devuelve {ultimo_num, anio} como JsonStore.loadConfig.
+    private int[] pedirContadorPc(String ip, int timeoutConexion, int timeoutLectura) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection)
+                new URL("http://" + ip + ":8765/contador").openConnection();
+        try {
+            connection.setConnectTimeout(timeoutConexion);
+            connection.setReadTimeout(timeoutLectura);
+            connection.setRequestMethod("GET");
+            connection.setRequestProperty("Accept", "application/json");
+            if (connection.getResponseCode() != 200) {
+                throw new IllegalStateException("El puente respondió " + connection.getResponseCode());
+            }
+            return parsearContadorPc(leerCuerpo(connection));
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    // Envía el contador del móvil; devuelve el guardado en el PC tras
+    // fusionar, o null si la respuesta no trae contador válido.
+    private int[] enviarContadorPc(String ip, int anio, int ultimoNumEnviar,
+                                   int timeoutConexion, int timeoutLectura) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(
+                "http://" + ip + ":8765/contador?anio=" + anio + "&ultimo_num=" + ultimoNumEnviar)
+                .openConnection();
+        try {
+            connection.setConnectTimeout(timeoutConexion);
+            connection.setReadTimeout(timeoutLectura);
+            connection.setRequestMethod("POST");
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setDoOutput(true);
+            connection.setFixedLengthStreamingMode(0);
+            try (OutputStream out = connection.getOutputStream()) {
+                out.flush();
+            }
+            if (connection.getResponseCode() != 200) {
+                throw new IllegalStateException("El puente respondió " + connection.getResponseCode());
+            }
+            try {
+                return parsearContadorPc(leerCuerpo(connection));
+            } catch (Exception e) {
+                return null;
+            }
+        } finally {
+            connection.disconnect();
+        }
+    }
+
+    private String leerCuerpo(HttpURLConnection connection) throws Exception {
+        StringBuilder cuerpo = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8))) {
+            String linea;
+            while ((linea = reader.readLine()) != null) cuerpo.append(linea);
+        }
+        return cuerpo.toString();
+    }
+
+    private int[] parsearContadorPc(String cuerpo) throws Exception {
+        JSONObject o = new JSONObject(cuerpo);
+        int anio = o.getInt("anio");
+        int ultimo = o.getInt("ultimo_num");
+        int anioActual = Calendar.getInstance().get(Calendar.YEAR);
+        if (anio < 2000 || anio > anioActual || ultimo < 0 || ultimo > 999999) {
+            throw new IllegalStateException("Contador del PC no válido");
+        }
+        return new int[]{ultimo, anio};
+    }
+
     // Cola de PDF pendientes de guardar en el PC: si el puente no responde,
     // el PDF queda guardado en el movil y se pasa solo cuando haya conexion
     // (al abrir la app, cada minuto con la app abierta y al enviar/imprimir).
@@ -1371,6 +1671,7 @@ public final class MainActivity extends Activity {
     }
 
     private void procesarColaPc() {
+        sincronizarContadorConPc();
         String ip = getSharedPreferences("facturador", MODE_PRIVATE)
                 .getString("ip_impresora", "");
         if (ip == null || ip.trim().isEmpty()) return;
@@ -1691,6 +1992,7 @@ public final class MainActivity extends Activity {
         updateModeButtons();
         marcarDatosImportados();
         Toast.makeText(this, "Datos del PC guardados en el móvil", Toast.LENGTH_LONG).show();
+        sincronizarContadorConPc();
     }
 
     private boolean datosYaImportados() {
