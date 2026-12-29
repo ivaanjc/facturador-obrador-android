@@ -1274,6 +1274,12 @@ public final class MainActivity extends Activity {
     private void mostrarDialogoIp(boolean factura, String numDoc, String emisor,
                                   Cliente cliente, List<Item> items, String fileName, String ipActual,
                                   int copias) {
+        mostrarDialogoIp(factura, numDoc, emisor, cliente, items, fileName, ipActual, copias, null);
+    }
+
+    private void mostrarDialogoIp(boolean factura, String numDoc, String emisor,
+                                  Cliente cliente, List<Item> items, String fileName, String ipActual,
+                                  int copias, String selloEnCola) {
         LinearLayout content = ui.column();
         TextView info = ui.text("Escribe la IP del ordenador que muestra la ventana del puente de impresora " +
                 "(la de Tailscale, que empieza por 100., o la local si estás en el Wi-Fi de la tienda).",
@@ -1293,7 +1299,7 @@ public final class MainActivity extends Activity {
             getSharedPreferences("facturador", MODE_PRIVATE)
                     .edit().putString("ip_impresora", ip).apply();
             holder[0].dismiss();
-            imprimirTicket(ip, factura, numDoc, emisor, cliente, items, fileName, copias);
+            imprimirTicket(ip, factura, numDoc, emisor, cliente, items, fileName, copias, selloEnCola);
         });
         ui.addWithTopMargin(content, guardar, 14);
         Button cancelar = ui.button("Cancelar", ui.surfaceSoft, ui.ink);
@@ -1304,12 +1310,20 @@ public final class MainActivity extends Activity {
 
     private void imprimirTicket(String ip, boolean factura, String numDoc, String emisor,
                                 Cliente cliente, List<Item> items, String fileName, int copias) {
+        imprimirTicket(ip, factura, numDoc, emisor, cliente, items, fileName, copias, null);
+    }
+
+    private void imprimirTicket(String ip, boolean factura, String numDoc, String emisor,
+                                Cliente cliente, List<Item> items, String fileName, int copias,
+                                String selloEnCola) {
         Toast.makeText(this, copias == 2 ? "Enviando 2 copias a la impresora…"
                 : "Enviando ticket a la impresora…", Toast.LENGTH_SHORT).show();
         Executors.newSingleThreadExecutor().execute(() -> {
             try {
                 android.graphics.Bitmap logo = BitmapFactory.decodeResource(getResources(), R.drawable.logo);
                 byte[] png = new TicketImage().renderPng(factura, numDoc, emisor, cliente, items, logo);
+                int impresas = 0;
+                try {
                 for (int copia = 0; copia < copias; copia++) {
                     HttpURLConnection connection = (HttpURLConnection)
                             new URL("http://" + ip + ":8765/imprimir").openConnection();
@@ -1324,7 +1338,37 @@ public final class MainActivity extends Activity {
                     }
                     int codigo = connection.getResponseCode();
                     if (codigo != 200) throw new IllegalStateException("El puente respondió " + codigo);
+                    impresas++;
                 }
+                } catch (Exception falloImpresion) {
+                    // Sin puente (cerrado, PC apagado, sin conexión): la
+                    // impresión y el PDF quedan en cola en el móvil y se
+                    // hacen solos cuando el puente vuelva. Antes, si
+                    // imprimir fallaba, no se encolaba nada y la factura
+                    // no llegaba nunca al PC.
+                    String sello = selloEnCola;
+                    if (sello == null) {
+                        sello = encolarImpresionParaPc(png, copias - impresas, fileName, cliente);
+                    }
+                    String selloFinal = sello;
+                    int copiasRestantes = copias - impresas;
+                    runOnUiThread(() -> new AlertDialog.Builder(this)
+                            .setTitle("No se pudo imprimir")
+                            .setMessage("No se ha podido conectar con el ordenador (" + ip + ").\n\n" +
+                                    "La factura queda en cola en el móvil: cuando la ventana del " +
+                                    "puente esté abierta otra vez, se imprimirá y se guardará " +
+                                    "sola en el PC, en la carpeta del cliente.\n\n" +
+                                    "Comprueba que el ordenador está encendido y que la ventana " +
+                                    "del puente de impresora está abierta (se puede minimizar, " +
+                                    "pero no cerrar).")
+                            .setNegativeButton("Cerrar", null)
+                            .setPositiveButton("Cambiar IP", (d, w) ->
+                                    mostrarDialogoIp(factura, numDoc, emisor, cliente, items,
+                                            fileName, ip, copiasRestantes, selloFinal))
+                            .show());
+                    return;
+                }
+                if (selloEnCola != null) borrarDeCola(selloEnCola, fileName);
                 // Ademas de imprimir, guardar el PDF en el ordenador,
                 // en Escritorio\Facturas guardadas, como hacia la app del PC.
                 boolean guardado = guardarPdfEnPc(ip, fileName, cliente);
@@ -1650,10 +1694,10 @@ public final class MainActivity extends Activity {
         procesarColaPc();
     }
 
-    private void encolarParaPc(String fileName, Cliente cliente) {
+    private String encolarParaPc(String fileName, Cliente cliente) {
         try {
             File origen = new File(new File(getCacheDir(), "pdfs"), fileName);
-            if (!origen.exists()) return;
+            if (!origen.exists()) return null;
             String nombreCliente = nombreCliente(cliente);
             if (nombreCliente.isEmpty()) nombreCliente = "Cliente Mostrador";
             String sello = String.valueOf(System.currentTimeMillis());
@@ -1666,7 +1710,53 @@ public final class MainActivity extends Activity {
             try (OutputStream out = new java.io.FileOutputStream(meta)) {
                 out.write(nombreCliente.getBytes(StandardCharsets.UTF_8));
             }
+            return sello;
         } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    // Encola también la impresión (imagen del ticket y copias que
+    // faltan) junto al PDF, para imprimirlo cuando el puente vuelva.
+    private String encolarImpresionParaPc(byte[] png, int copias, String fileName, Cliente cliente) {
+        String sello = encolarParaPc(fileName, cliente);
+        if (sello == null) return null;
+        try {
+            java.nio.file.Files.write(new File(carpetaCola(), sello + ".png").toPath(), png);
+            java.nio.file.Files.write(new File(carpetaCola(), sello + ".copias").toPath(),
+                    String.valueOf(Math.max(1, copias)).getBytes(StandardCharsets.UTF_8));
+        } catch (Exception ignored) {
+        }
+        return sello;
+    }
+
+    private void borrarDeCola(String sello, String fileName) {
+        new File(carpetaCola(), sello + "__" + fileName).delete();
+        new File(carpetaCola(), sello + ".cliente").delete();
+        new File(carpetaCola(), sello + ".png").delete();
+        new File(carpetaCola(), sello + ".copias").delete();
+    }
+
+    private boolean imprimirPngEnPuente(String ip, File pngFile, int copias) {
+        try {
+            byte[] png = java.nio.file.Files.readAllBytes(pngFile.toPath());
+            for (int copia = 0; copia < copias; copia++) {
+                HttpURLConnection connection = (HttpURLConnection)
+                        new URL("http://" + ip + ":8765/imprimir").openConnection();
+                connection.setConnectTimeout(6000);
+                connection.setReadTimeout(15000);
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "image/png");
+                connection.setFixedLengthStreamingMode(png.length);
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(png);
+                }
+                if (connection.getResponseCode() != 200) return false;
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -1695,6 +1785,24 @@ public final class MainActivity extends Activity {
                                 StandardCharsets.UTF_8).trim();
                     }
                 } catch (Exception ignored) {
+                }
+                File pngCola = new File(carpetaCola(), sello + ".png");
+                File copiasCola = new File(carpetaCola(), sello + ".copias");
+                if (pngCola.exists()) {
+                    int copias = 1;
+                    try {
+                        copias = Integer.parseInt(new String(
+                                java.nio.file.Files.readAllBytes(copiasCola.toPath()),
+                                StandardCharsets.UTF_8).trim());
+                    } catch (Exception ignored) {
+                    }
+                    if (!imprimirPngEnPuente(ipFinal, pngCola, copias)) {
+                        break; // Sin conexion: se reintenta luego.
+                    }
+                    // Impreso: borrar la imagen para no reimprimir si
+                    // luego falla solo el guardado del PDF.
+                    pngCola.delete();
+                    copiasCola.delete();
                 }
                 if (enviarPdfAlPc(ipFinal, archivo, fileName, clienteNombre)) {
                     archivo.delete();
