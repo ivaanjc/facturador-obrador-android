@@ -1341,14 +1341,17 @@ public final class MainActivity extends Activity {
                     impresas++;
                 }
                 } catch (Exception falloImpresion) {
-                    // Sin puente (cerrado, PC apagado, sin conexión): la
-                    // impresión y el PDF quedan en cola en el móvil y se
-                    // hacen solos cuando el puente vuelva. Antes, si
-                    // imprimir fallaba, no se encolaba nada y la factura
-                    // no llegaba nunca al PC.
+                    // Sin puente (cerrado, PC apagado, sin conexión): el
+                    // PDF queda en cola en el móvil y se guarda solo en
+                    // la carpeta del cliente cuando el puente vuelva.
+                    // La impresión NO se hace automáticamente al volver
+                    // la conexión (decisión de Ivan): si se quiere el
+                    // ticket en papel, se vuelve a pulsar imprimir.
+                    // Antes, si imprimir fallaba, no se encolaba nada y
+                    // la factura no llegaba nunca al PC.
                     String sello = selloEnCola;
                     if (sello == null) {
-                        sello = encolarImpresionParaPc(png, copias - impresas, fileName, cliente);
+                        sello = encolarParaPc(fileName, cliente);
                     }
                     String selloFinal = sello;
                     int copiasRestantes = copias - impresas;
@@ -1356,8 +1359,10 @@ public final class MainActivity extends Activity {
                             .setTitle("No se pudo imprimir")
                             .setMessage("No se ha podido conectar con el ordenador (" + ip + ").\n\n" +
                                     "La factura queda en cola en el móvil: cuando la ventana del " +
-                                    "puente esté abierta otra vez, se imprimirá y se guardará " +
-                                    "sola en el PC, en la carpeta del cliente.\n\n" +
+                                    "puente esté abierta otra vez, se guardará sola en el PC, " +
+                                    "en la carpeta del cliente. No se imprimirá automáticamente; " +
+                                    "si quieres el ticket en papel, vuelve a pulsar imprimir " +
+                                    "cuando el puente esté abierto.\n\n" +
                                     "Comprueba que el ordenador está encendido y que la ventana " +
                                     "del puente de impresora está abierta (se puede minimizar, " +
                                     "pero no cerrar).")
@@ -1716,48 +1721,11 @@ public final class MainActivity extends Activity {
         }
     }
 
-    // Encola también la impresión (imagen del ticket y copias que
-    // faltan) junto al PDF, para imprimirlo cuando el puente vuelva.
-    private String encolarImpresionParaPc(byte[] png, int copias, String fileName, Cliente cliente) {
-        String sello = encolarParaPc(fileName, cliente);
-        if (sello == null) return null;
-        try {
-            java.nio.file.Files.write(new File(carpetaCola(), sello + ".png").toPath(), png);
-            java.nio.file.Files.write(new File(carpetaCola(), sello + ".copias").toPath(),
-                    String.valueOf(Math.max(1, copias)).getBytes(StandardCharsets.UTF_8));
-        } catch (Exception ignored) {
-        }
-        return sello;
-    }
-
     private void borrarDeCola(String sello, String fileName) {
         new File(carpetaCola(), sello + "__" + fileName).delete();
         new File(carpetaCola(), sello + ".cliente").delete();
         new File(carpetaCola(), sello + ".png").delete();
         new File(carpetaCola(), sello + ".copias").delete();
-    }
-
-    private boolean imprimirPngEnPuente(String ip, File pngFile, int copias) {
-        try {
-            byte[] png = java.nio.file.Files.readAllBytes(pngFile.toPath());
-            for (int copia = 0; copia < copias; copia++) {
-                HttpURLConnection connection = (HttpURLConnection)
-                        new URL("http://" + ip + ":8765/imprimir").openConnection();
-                connection.setConnectTimeout(6000);
-                connection.setReadTimeout(15000);
-                connection.setRequestMethod("POST");
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "image/png");
-                connection.setFixedLengthStreamingMode(png.length);
-                try (OutputStream out = connection.getOutputStream()) {
-                    out.write(png);
-                }
-                if (connection.getResponseCode() != 200) return false;
-            }
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
     }
 
     private void procesarColaPc() {
@@ -1786,24 +1754,10 @@ public final class MainActivity extends Activity {
                     }
                 } catch (Exception ignored) {
                 }
-                File pngCola = new File(carpetaCola(), sello + ".png");
-                File copiasCola = new File(carpetaCola(), sello + ".copias");
-                if (pngCola.exists()) {
-                    int copias = 1;
-                    try {
-                        copias = Integer.parseInt(new String(
-                                java.nio.file.Files.readAllBytes(copiasCola.toPath()),
-                                StandardCharsets.UTF_8).trim());
-                    } catch (Exception ignored) {
-                    }
-                    if (!imprimirPngEnPuente(ipFinal, pngCola, copias)) {
-                        break; // Sin conexion: se reintenta luego.
-                    }
-                    // Impreso: borrar la imagen para no reimprimir si
-                    // luego falla solo el guardado del PDF.
-                    pngCola.delete();
-                    copiasCola.delete();
-                }
+                // Restos de una cola de impresión anterior: se borran
+                // sin imprimir; la cola solo guarda el PDF en el PC.
+                new File(carpetaCola(), sello + ".png").delete();
+                new File(carpetaCola(), sello + ".copias").delete();
                 if (enviarPdfAlPc(ipFinal, archivo, fileName, clienteNombre)) {
                     archivo.delete();
                     meta.delete();
